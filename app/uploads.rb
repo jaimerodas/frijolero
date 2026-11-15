@@ -7,8 +7,9 @@ module Frijolero
   # Upload PDFs, from the web form or the iOS Shortcut. They wait in the Bandeja (Inbox),
   # where a thread classifies them, until a person confirms them and a job runs.
   class App
-    # The Bandeja's word and glyph for each status. ▲ needs a person; ■ failed.
-    INBOX_STATUS = { classifying: %w[running clasificando], ready: %w[ok listo],
+    # The Bandeja's word and glyph for each status. ▲ needs a person; ■ failed. A ready upload
+    # still waits for a click: "listo" means done on Recientes.
+    INBOX_STATUS = { classifying: %w[running clasificando], ready: ['missing', 'por confirmar'],
                      error: ['failed', 'no se clasificó'], failed: %w[failed falló],
                      unknown: ['missing', 'sin identificar'], exists: ['missing', 'ya existe'],
                      repeated: %w[missing repetido] }.freeze
@@ -53,26 +54,29 @@ module Frijolero
     end
 
     get '/inbox' do
-      jobs = self.class.jobs.all
-      inbox = self.class.inbox
-      erb :inbox, locals: { rows: inbox.rows(jobs), held: inbox.held(jobs), processed: processed_today(jobs) }
+      erb :inbox, locals: { list: inbox_list(self.class.jobs.all) }
     end
 
-    # One button for one row and for "Procesar los listos": `tokens` lists the rows,
-    # and each row sends its own account[token], period[token] and overwrite[token].
+    # The PDF of an upload, for the frame of its sheet.
+    get '/inbox/:token/pdf' do
+      send_file inbox_item!(params[:token]).pdf, type: 'application/pdf', disposition: 'inline'
+    end
+
+    # One route for each way to process: `tokens` lists the uploads. A sheet sends its own
+    # account[token] and period[token]; a button on a row and "Procesar los listos" send none,
+    # so the classifier's answer goes. Each comes back to the Bandeja, which follows the corrida.
     post '/inbox/process' do
       extraction_allowed!
       choices = params[:tokens].to_s.split.uniq.map { |token| inbox_choice(token) }
       halt 422, 'Nada que procesar' if choices.empty?
       # The job would refuse it after the queue: the person can tick the box now.
-      choices.each do |_, account, period, overwrite|
-        next if overwrite || !File.exist?(Config.statement_path(account, period, 'beancount'))
-
-        halt 422, "#{account} #{period} ya existe: marca Sobrescribir"
+      _, account, period = choices.find do |_, name, yymm, overwrite|
+        !overwrite && File.exist?(Config.statement_path(name, yymm, 'beancount'))
       end
+      halt 422, "#{account} #{period} ya existe: marca Sobrescribir" if account
 
-      jobs = choices.map { |choice| self.class.enqueue_inbox(*choice) }
-      redirect(jobs.one? ? "/jobs/#{jobs.first.id}" : '/jobs', 303)
+      choices.each { |choice| self.class.enqueue_inbox(*choice) }
+      redirect '/inbox', 303
     end
 
     # Only the PDF: no model, no ledger, no job. The put takes seconds, so it runs in the
@@ -133,20 +137,37 @@ module Frijolero
 
     def inbox_rows = self.class.inbox.rows(self.class.jobs.all)
 
-    # Procesados hoy: the newest job of each upload that left the Bandeja, newest first, while it
-    # runs and for 24 hours after. The PDF goes after the extraction, but the job still commits
-    # and makes Revisar's guesses. A failed job that kept its PDF is a row of the Bandeja instead.
+    # The Bandeja's one list, newest upload first: the uploads that wait, the uploads in a corrida,
+    # and the uploads that left with their newest corrida (a Row with no item). An upload keeps its
+    # place from the upload to the end of its corrida, so the list never moves under the person.
+    def inbox_list(jobs)
+      inbox = self.class.inbox
+      rows = inbox.rows(jobs) + inbox.held(jobs) + processed_today(jobs).map { |job| Inbox::Row.new(nil, nil, job) }
+      rows.sort_by { |row| upload_order(row) }.reverse
+    end
+
+    # The time of the upload, to the second, and its token for the uploads of one second. A job
+    # logged before uploaded_at has its end instead: the boot ended every such job.
+    def upload_order(row)
+      return [row.item.added_at.to_i, row.item.token] if row.item
+
+      [Time.iso8601(row.job.uploaded_at || row.job.finished_at).to_i, row.job.token]
+    end
+
+    # The newest job of each upload that left the Bandeja, while it runs and for 24 hours after.
+    # The PDF goes after the extraction, but the job still commits and makes Revisar's guesses.
+    # A failed job that kept its PDF is a waiting row instead.
     def processed_today(jobs)
       since = Time.now - (24 * 60 * 60)
       inbox = self.class.inbox
       jobs.select(&:token).uniq(&:token).reject { |job| job.ended_before?(since) || inbox.find(job.token) }
     end
 
-    # [item, account, period, overwrite] of one Bandeja row, or a 422.
+    # [item, account, period, overwrite] of one Bandeja row, or a 422. Without fields, the answer.
     def inbox_choice(token)
       item = inbox_item!(token)
-      account = row_param(:account, token)
-      period = row_param(:period, token)
+      account = row_param(:account, token) || item.account
+      period = row_param(:period, token) || item.period
       halt 422, 'Cuenta inválida' unless Config.accounts.key?(account)
       halt 422, 'Periodo inválido' unless period.to_s.match?(/\A\d{4}\z/)
 
@@ -173,7 +194,7 @@ module Frijolero
       def enqueue_statement(account:, period:, pdf_path:, overwrite:, &after)
         statement = Statement.new(pdf_path, client: client, s3: s3, account: account, period: period,
                                             overwrite: overwrite)
-        run_job(account, period, statement, File.dirname(pdf_path), &after)
+        run_job(account, period, statement, pdf_path, &after)
       end
 
       # Procesar without the click, once the classifier's answer is saved. A ready upload
@@ -232,17 +253,22 @@ module Frijolero
       # thread has no ledger of its own, so the body takes the caller's. The pull holds
       # the ledger's lock, and so do the writes with the block and the commit; the model
       # calls between them and after them (Revisar's guesses) do not.
-      def run_job(account, period, statement, upload_dir, &after)
+      def run_job(account, period, statement, pdf_path, &after)
         repo = self.repo
         client = self.client
         ledger = Ledger.current
         label = "#{account} #{period}"
-        jobs.push(label: label, token: File.basename(upload_dir)) do
+        jobs.push(label: label, **upload_of(pdf_path)) do
           Ledger.with(ledger) do
-            process_statement(repo, statement, label, upload_dir, after)
+            process_statement(repo, statement, label, File.dirname(pdf_path), after)
             suggest_after_job(client, account, period)
           end
         end
+      end
+
+      # The upload's directory name, and its time, which keeps the Bandeja's order after the PDF goes.
+      def upload_of(pdf_path)
+        { token: File.basename(File.dirname(pdf_path)), uploaded_at: File.mtime(pdf_path).utc.iso8601 }
       end
 
       def process_statement(repo, statement, label, upload_dir, after)

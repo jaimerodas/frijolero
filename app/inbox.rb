@@ -83,10 +83,18 @@ module Frijolero
     end
 
     # Through a rename, so a page never reads half an answer.
-    def record(token, answer)
-      path = File.join(@dir, token, ANSWER)
-      File.write("#{path}.tmp", JSON.generate(answer))
-      File.rename("#{path}.tmp", path)
+    def record(token, answer) = write(token, answer) { |tmp, path| File.rename(tmp, path) }
+
+    # The classifier's answer, unless the person chose first: a link fails where a rename
+    # would replace. Truthy when it wrote.
+    def record_first(token, answer)
+      write(token, answer) do |tmp, path|
+        File.link(tmp, path)
+      rescue Errno::EEXIST
+        nil
+      ensure
+        File.delete(tmp)
+      end
     end
 
     def discard(token)
@@ -99,6 +107,14 @@ module Frijolero
     private
 
     def with_jobs(jobs) = items.map { |item| Row.new(item, nil, jobs.find { |job| job.token == item.token }) }
+
+    # Each write has its own temporary file, because a request and the worker can write at once.
+    def write(token, answer)
+      path = File.join(@dir, token, ANSWER)
+      tmp = "#{path}.#{SecureRandom.hex(4)}"
+      File.write(tmp, JSON.generate(answer))
+      yield tmp, path
+    end
 
     # First where the upload is in the process, then what its answer says.
     def status(row, labels)
@@ -119,7 +135,8 @@ module Frijolero
     # One thread that classifies new uploads in order. It is not the job worker, so an
     # extraction never holds up the Bandeja. The queue is in memory, so a new worker
     # takes back every upload without an answer: a restart loses nothing. `after` gets
-    # the token once the answer is saved.
+    # the token once the answer is saved. A person can choose (Llenar a mano) before the
+    # worker's turn, or while the model answers: the choice wins both times.
     class Worker
       def initialize(inbox, after: nil, &classify)
         @inbox = inbox
@@ -138,10 +155,9 @@ module Frijolero
       def work_one
         token = @queue.pop
         item = @inbox.find(token)
-        return token unless item
+        return token if item.nil? || item.answer
 
-        @inbox.record(token, answer(item.pdf))
-        @after&.call(token)
+        @after&.call(token) if @inbox.record_first(token, answer(item.pdf))
         token
       rescue SystemCallError # discarded, or processed, while the model answered
         token

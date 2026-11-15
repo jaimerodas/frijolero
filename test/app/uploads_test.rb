@@ -440,7 +440,7 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, %(#{ORBIT}corriendo</a>)
+    assert_includes last_response.body, %(<span class="status running">#{ORBIT}corriendo</span>)
     assert_includes last_response.body, POLLS
   end
 
@@ -460,12 +460,58 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, '<span class="status ok">listo</span>'
+    assert_includes last_response.body, '<span class="status missing">por confirmar</span>'
     assert_match(/value="BBVA"\s+selected/, last_response.body)
     assert_includes last_response.body, %(name="period[#{token}]" value="2608")
-    assert_includes last_response.body, '2026-07-24 a 2026-08-23'
-    assert_includes last_response.body, %(name="tokens" value="#{token}" data-busy="Procesando…">Procesar los listos)
+    assert_includes last_response.body, 'estado.pdf, 2026-07-24 a 2026-08-23'
+    assert_includes last_response.body, %(name="tokens" value="#{token}" data-busy="Procesando…">Procesar</button>)
+    refute_includes last_response.body, 'Procesar los listos'
     refute_includes last_response.body, 'name="poll"'
+  end
+
+  # Llenar a mano, or Corregir, opens the sheet of the upload: its PDF beside the fields.
+  def test_each_waiting_upload_has_a_sheet_with_its_pdf
+    token = classified('estado.pdf')
+
+    get '/inbox'
+
+    body = last_response.body
+    assert_includes body, %(data-sheet="sheet-#{token}">Llenar a mano</button>)
+    assert_includes body, %(<dialog class="sheet" id="sheet-#{token}")
+    assert_includes body, %(<iframe src="/inbox/#{token}/pdf")
+    assert_includes body, %(name="account[#{token}]")
+  end
+
+  def test_the_pdf_of_an_upload_opens_in_its_sheet
+    token = classified('estado.pdf')
+
+    get "/inbox/#{token}/pdf"
+
+    assert_equal 200, last_response.status
+    assert_equal 'application/pdf', last_response.content_type
+    assert_equal "%PDF-1.4\n", last_response.body
+  end
+
+  def test_the_pdf_of_an_unknown_upload_is_refused
+    get '/inbox/0123456789abcdef/pdf'
+
+    assert_equal 422, last_response.status
+  end
+
+  # Newest upload first, and an upload keeps its place when it leaves for its corrida.
+  def test_the_list_keeps_its_order_while_an_upload_goes_through_its_corrida
+    older = classified('AMEX 2508.pdf')
+    newer = classified('BBVA 2508.pdf')
+    File.utime(Time.now - 60, Time.now - 60, Frijolero::App.inbox.find(older).pdf)
+    get '/inbox'
+    assert_operator last_response.body.index('<b>BBVA</b>'), :<, last_response.body.index('<b>AMEX</b>')
+
+    process(older, 'AMEX', '2508')
+    Frijolero::App.jobs.work_one
+    get '/inbox'
+
+    assert_equal [newer], Frijolero::App.inbox.items.map(&:token)
+    assert_operator last_response.body.index('<b>BBVA</b>'), :<, last_response.body.index('<b>AMEX</b>')
   end
 
   def test_an_unknown_account_selects_nothing_but_keeps_the_period
@@ -486,9 +532,20 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, %(name="tokens" value="#{ready} #{also_ready}")
+    all = last_response.body[/name="tokens" value="([^"]*)" data-busy="Procesando…">Procesar los listos/, 1]
+    assert_equal [ready, also_ready].sort, all.split.sort
     assert_includes last_response.body, '<span class="status missing">sin identificar</span>'
-    assert_includes last_response.body, %(name="tokens" value="#{unknown}")
+    refute_includes all, unknown
+  end
+
+  # A button on a row sends no fields: the classifier's answer goes.
+  def test_procesar_on_a_row_takes_the_answer_and_comes_back_to_the_bandeja
+    token = classified('AMEX 2508.pdf')
+
+    post '/inbox/process', tokens: token
+
+    assert_equal '/inbox', URI(last_response.location).path
+    assert_equal([['AMEX 2508', token]], Frijolero::App.jobs.all.map { |job| [job.label, job.token] })
   end
 
   def test_an_upload_of_an_existing_statement_offers_to_overwrite
@@ -531,7 +588,7 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_equal 2, last_response.body.scan('<span class="status missing">repetido</span>').size
+    assert_equal 2, last_response.body.scan('<p class="state"><span class="status missing">repetido</span>').size
     refute_includes last_response.body, 'Procesar los listos'
   end
 
@@ -546,7 +603,7 @@ class UploadsTest < Minitest::Test
     assert_includes last_response.body, 'Falta OPENAI_API_KEY'
     refute_includes last_response.body, '>Procesar<'
     refute_includes last_response.body, 'Clasificar otra vez'
-    assert_includes last_response.body, 'Solo guardar PDF'
+    assert_includes last_response.body, 'Guardar solo el PDF'
   end
 
   # Classified at the cap, the upload kept "Límite del mes". In the next month the model answers it.
@@ -563,6 +620,18 @@ class UploadsTest < Minitest::Test
 
     assert_equal 303, last_response.status
     assert_equal %w[BBVA 2608], Frijolero::App.inbox.find(token).answer.values_at('account', 'period')
+  end
+
+  # Llenar a mano before the classifier answers: the choice stays, and the model reads nothing.
+  def test_a_choice_made_while_classifying_stays
+    @client.classification = bbva('2026-07-24', '2026-08-23')
+    token = api_upload('estado.pdf')
+
+    process(token, 'AMEX', '2508')
+    @worker.work_one
+
+    assert_equal %w[AMEX 2508], Frijolero::App.inbox.find(token).answer.values_at('account', 'period')
+    refute_includes @client.extractions, 'statement_classification'
   end
 
   # Only an answer that failed: another model call would cost money for the same answer.
@@ -585,7 +654,8 @@ class UploadsTest < Minitest::Test
 
     body = last_response.body
     assert_includes body, 'AMEX 2508.pdf'
-    assert_includes body, %(<a class="status queued" href="/jobs/#{job.id}">en cola</a>)
+    assert_includes body, %(<span class="status queued">en cola</span>)
+    assert_includes body, %(href="/jobs/#{job.id}">Ver corrida</a>)
     refute_includes body, %(value="#{token}")
     refute_includes body, 'Nada por confirmar'
   end
@@ -598,17 +668,18 @@ class UploadsTest < Minitest::Test
     refute_includes last_response.body, 'por confirmar'
   end
 
-  def test_a_processed_upload_shows_under_procesados_hoy_with_what_to_do_next
+  def test_a_processed_upload_stays_with_what_to_do_next
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     job = Frijolero::App.jobs.work_one
 
     get '/inbox'
 
     body = last_response.body
-    assert_includes body, 'Nada por confirmar'
-    assert_includes body, '<h2>Procesados hoy</h2>'
-    assert_includes body, %(<a href="/jobs/#{job.id}">AMEX 2508</a>)
-    assert_includes body, '<a class="status missing" href="/accounts/AMEX/2508/review">1 por revisar</a>'
+    assert_includes body, '<b>AMEX</b> agosto 2025'
+    assert_includes body, '<span class="status missing">1 por revisar</span>'
+    assert_includes body, 'terminó el'
+    assert_includes body, '<a class="button" href="/accounts/AMEX/2508/review">Revisar</a>'
+    assert_includes body, %(href="/jobs/#{job.id}">Ver corrida</a>)
   end
 
   def test_a_processed_statement_with_nothing_to_review_is_listo
@@ -618,26 +689,31 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, '<a class="status received" href="/accounts/AMEX/2508">listo</a>'
+    assert_includes last_response.body, '<span class="status received">listo</span>'
+    assert_includes last_response.body, '<a class="button" href="/accounts/AMEX/2508">Ver estado de cuenta</a>'
   end
 
-  # A job that fails after the extraction leaves the directory without its PDF.
-  def test_a_failed_upload_moves_to_procesados_hoy_once_its_pdf_is_gone
+  # A job that fails after the extraction leaves the directory without its PDF: nothing to retry.
+  def test_a_failed_upload_keeps_its_error_and_loses_its_buttons_once_its_pdf_is_gone
     token = classified('AMEX 2508.pdf')
     job_id = failed_job(token)
+    error = '<p class="sub loud">Statement terminó con error</p>' # the job's error, with no class name
     get '/inbox'
-    refute_includes last_response.body, 'Procesados hoy'
+    assert_includes last_response.body, error
+    assert_includes last_response.body, '>Reintentar</button>'
 
     File.delete(Frijolero::App.inbox.find(token).pdf)
     get '/inbox'
 
-    assert_includes last_response.body, %(<a href="/jobs/#{job_id}">AMEX 2508</a>)
+    assert_includes last_response.body, error
+    assert_includes last_response.body, %(href="/jobs/#{job_id}">Ver corrida</a>)
     assert_includes last_response.body, '<span class="status failed">falló</span>'
+    refute_includes last_response.body, 'Reintentar'
   end
 
   # The PDF goes after the extraction, but the corrida still commits and makes Revisar's guesses:
   # the page follows it until it ends, so the upload never leaves the page with no trace.
-  def test_a_corrida_still_running_after_its_pdf_is_gone_shows_under_procesados_hoy
+  def test_a_corrida_still_running_after_its_pdf_is_gone_stays_on_the_page
     token = classified('AMEX 2508.pdf')
     process(token, 'AMEX', '2508')
     job = Frijolero::App.jobs.all.first
@@ -646,7 +722,7 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, %(<a href="/jobs/#{job.id}">AMEX 2508</a>)
+    assert_includes last_response.body, %(href="/jobs/#{job.id}">Ver corrida</a>)
     assert_includes last_response.body, %(<span class="status running">#{ORBIT}corriendo</span>)
     assert_includes last_response.body, POLLS
   end
@@ -660,17 +736,17 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_equal 1, last_response.body.scan('AMEX 2508</a>').size
+    assert_equal 1, last_response.body.scan('Ver corrida').size
     refute_includes last_response.body, 'falló'
   end
 
-  def test_procesados_hoy_keeps_the_last_24_hours
+  def test_a_processed_upload_stays_24_hours
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     Frijolero::App.jobs.work_one.finished_at = (Time.now.utc - (25 * 60 * 60)).iso8601
 
     get '/inbox'
 
-    refute_includes last_response.body, 'Procesados hoy'
+    assert_includes last_response.body, 'Nada por confirmar'
   end
 
   def test_an_upload_whose_job_failed_comes_back_with_the_choice_and_the_job
@@ -682,7 +758,8 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, %(<a class="status failed" href="/jobs/#{job.id}">falló</a>)
+    assert_includes last_response.body, '<span class="status failed">falló</span>'
+    assert_includes last_response.body, %(href="/jobs/#{job.id}">Ver corrida</a>)
     assert_match(/value="AMEX"\s+selected/, last_response.body)
     assert_includes last_response.body, %(name="period[#{token}]" value="2508")
     refute_includes last_response.body, 'Procesar los listos'
@@ -702,7 +779,7 @@ class UploadsTest < Minitest::Test
     get '/inbox', {}, 'SCRIPT_NAME' => LEDGER_ROOT
 
     body = last_response.body
-    words = ['falló', 'ya existe', 'listo', 'sin identificar', 'en cola', 'por revisar']
+    words = ['falló', 'ya existe', 'por confirmar', 'sin identificar', 'en cola', 'por revisar', 'Ver corrida']
     words.each { |word| assert_includes body, word }
     assert_ledger_links(body)
   end
@@ -715,7 +792,7 @@ class UploadsTest < Minitest::Test
     process(token, 'AMEX', '2508')
 
     assert_equal 303, last_response.status
-    job = Frijolero::App.jobs.find(last_response.location[%r{/jobs/(.+)\z}, 1])
+    job = Frijolero::App.jobs.all.first
     assert_equal ['AMEX 2508', token], [job.label, job.token]
     Frijolero::App.jobs.work_one
     assert_equal 'ok', job.status
@@ -807,7 +884,7 @@ class UploadsTest < Minitest::Test
                            account: { first => 'AMEX', second => 'BBVA' }, period: { first => '2508', second => '2508' }
 
     assert_equal 303, last_response.status
-    assert_equal '/jobs', URI(last_response.location).path
+    assert_equal '/inbox', URI(last_response.location).path
     assert_equal ['AMEX 2508', 'BBVA 2508'], Frijolero::App.jobs.all.map(&:label).sort
   end
 
@@ -941,7 +1018,7 @@ class UploadsTest < Minitest::Test
     get '/inbox'
 
     assert_empty Frijolero::App.jobs.all
-    assert_includes last_response.body, '<span class="status ok">listo</span>'
+    assert_includes last_response.body, '<span class="status missing">por confirmar</span>'
     assert_includes last_response.body, 'No se procesó solo: el último periodo cerrado es 2607.'
   end
 
@@ -1053,7 +1130,7 @@ class UploadsTest < Minitest::Test
   # The job pages.
   def test_job_page_polls_while_running_and_links_when_done
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
-    job_id = last_response.location[%r{/jobs/(.+)\z}, 1]
+    job_id = Frijolero::App.jobs.all.first.id
 
     get "/jobs/#{job_id}"
     assert_includes last_response.body, POLLS

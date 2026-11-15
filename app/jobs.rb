@@ -11,7 +11,9 @@ module Frijolero
   class Jobs
     # token is the upload directory's name (see Inbox#add), so a failed job can
     # be retried from the same PDF; a job logged before this field is nil, no retry.
-    Job = Struct.new(:id, :label, :token, :status, :started_at, :finished_at, :error, :output, keyword_init: true) do
+    # uploaded_at is the time of that upload, which keeps the Bandeja's order after the PDF goes.
+    Job = Struct.new(:id, :label, :token, :uploaded_at, :status, :started_at, :finished_at, :error, :output,
+                     keyword_init: true) do
       def running? = status == 'running'
       def done? = %w[ok failed].include?(status)
       # A job in the queue or running has not ended.
@@ -29,8 +31,8 @@ module Frijolero
       recover_running_jobs
     end
 
-    def push(label:, token: nil, &body)
-      job = Job.new(id: SecureRandom.hex(8), label: label, token: token, status: 'queued')
+    def push(label:, token: nil, uploaded_at: nil, &body)
+      job = Job.new(id: SecureRandom.hex(8), label: label, token: token, uploaded_at: uploaded_at, status: 'queued')
       @mutex.synchronize { @jobs[job.id] = job }
       log(job)
       @queue.push([job, body])

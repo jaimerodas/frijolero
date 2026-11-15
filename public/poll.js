@@ -3,9 +3,12 @@
 // changed. The server decides when to stop: the fresh page has no <meta name="poll">.
 const every = Number(document.querySelector('meta[name="poll"]').content) * 1000;
 
-// What the person types or submits wins: the page stops, and the submit leads on.
+// What the person types or submits wins: the page stops, and the submit leads on. A sheet (a dialog)
+// is different: the page only holds still while it is open, because closing it resets what was typed.
 let touched = false;
-for (const type of ['input', 'submit']) document.addEventListener(type, () => { touched = true; });
+document.addEventListener('input', (event) => { if (!event.target.closest('dialog')) touched = true; });
+document.addEventListener('submit', () => { touched = true; });
+const still = () => document.hidden || document.querySelector('dialog[open]');
 
 // Only the children that changed, so a longer log or a new status leaves the rest, and its orbit, as it is.
 function swap(old, fresh) {
@@ -18,16 +21,19 @@ function swap(old, fresh) {
 
 async function poll() {
   if (touched) return;
-  if (!document.hidden) {
+  if (!still()) {
     try {
       const response = await fetch(location.href, { cache: 'no-store' });
       // The session ended, or the page is gone: a reload shows what the server says.
       if (response.redirected || !response.ok) return location.reload();
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       if (touched) return; // the person typed while the request ran
-      // The error badge (a corrida can add an error) and the page. Not the menu, which can be open.
-      for (const selector of ['.brand-row', 'main']) swap(document.querySelector(selector), page.querySelector(selector));
-      if (!page.querySelector('meta[name="poll"]')) return;
+      // A sheet opened while the request ran: the next tick tries again, so the page never stops stale.
+      if (!still()) {
+        // The error badge (a corrida can add an error) and the page. Not the menu, which can be open.
+        for (const selector of ['.brand-row', 'main']) swap(document.querySelector(selector), page.querySelector(selector));
+        if (!page.querySelector('meta[name="poll"]')) return;
+      }
     } catch {
       // A deploy or a lost connection: the next tick tries again.
     }

@@ -1,14 +1,12 @@
 <%
   client = self.class.client
-  ready = rows.select { |row| row.status == :ready }.map { |row| row.item.token }
-  accounts = Frijolero::Config.accounts.keys
-  running = held.any? || processed.any? { |job| !job.done? }
+  ready = list.select { |row| row.status == :ready }.map { |row| row.item.token }
 %>
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <%# While the model answers or a corrida runs. poll.js stops once the person types, so it wipes nothing. %>
-  <%= head('Bandeja', refresh: rows.any? { |row| row.status == :classifying } || running ? 3 : nil) %>
+  <%# While the model answers or a corrida runs. poll.js holds still while a sheet is open. %>
+  <%= head('Bandeja', refresh: list.any? { |row| row.status == :classifying || row.held? } ? 3 : nil) %>
   <script src="/reports.js" defer></script>
 </head>
 <body>
@@ -16,121 +14,23 @@
   <main>
     <%= erb :_cuentas, layout: false %>
     <h1>Bandeja</h1>
-    <% if rows.empty? && held.empty? %>
-    <p>Nada por confirmar. Los PDF que compartas con el atajo de iOS esperan aquí hasta que los confirmes. El último estado de cuenta de una cuenta, si cerró en su día de corte, se procesa solo.</p>
+    <% if list.empty? %>
+    <p>Nada por confirmar. Los PDF que subas o compartas con el atajo de iOS se clasifican aquí, y el siguiente estado de cuenta de cada cuenta se procesa solo.</p>
     <% else %>
     <% if client %>
-    <p class="note">El último estado de cuenta de una cuenta, si cerró en su día de corte, se procesa solo. Revisa los demás antes de procesar: la extracción cuesta dinero.</p>
+    <p class="note">Cada PDF se clasifica al llegar, y el siguiente estado de cuenta de cada cuenta se procesa solo.</p>
     <% else %>
     <p class="error" role="alert">Falta <code><%= Frijolero::LLM.key_var %></code>: sin ella la app solo guarda el PDF.</p>
     <% end %>
-    <form method="post" action="<%= ledger_path('/inbox/process') %>">
-      <%# The first submit button is the one Enter presses. Disabled, it makes Enter in a period field do nothing. %>
-      <button type="submit" disabled hidden></button>
-      <div class="table-wrap">
-        <table class="inbox">
-          <thead>
-            <tr>
-              <th>Archivo</th>
-              <th>Cuenta</th>
-              <th>Periodo</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <% rows.each do |row| %>
-              <% item, status = row.item, row.status; answer = item.answer || {}; token = h(item.token) %>
-              <% glyph, word = Frijolero::App::INBOX_STATUS[status] %>
-              <tr>
-                <th scope="row">
-                  <%= h(item.filename) %><br>
-                  <% if status == :failed %>
-                    <a class="status failed" href="<%= ledger_path("/jobs/#{h(row.job.id)}") %>">falló</a>
-                  <% else %>
-                    <span class="status <%= glyph %>"><%= orbit(glyph) %><%= word %></span>
-                  <% end %>
-                  <% if answer['error'] %>
-                    <span class="note"><%= h(answer['error']) %></span>
-                  <% elsif answer['period_start'] && answer['period_end'] %>
-                    <span class="note"><%= h(answer['period_start']) %> a <%= h(answer['period_end']) %></span>
-                  <% end %>
-                  <% if status == :ready && answer['waits'] %><br><span class="note">No se procesó solo: <%= h(answer['waits']) %>.</span><% end %>
-                </th>
-                <td data-label="Cuenta">
-                  <select name="account[<%= token %>]" aria-label="Cuenta de <%= h(item.filename) %>">
-                    <option value=""></option>
-                    <% accounts.each do |account| %>
-                      <option value="<%= h(account) %>" <%= 'selected' if account == answer['account'] %>><%= h(account) %></option>
-                    <% end %>
-                  </select>
-                </td>
-                <td data-label="Periodo"><input name="period[<%= token %>]" value="<%= h(answer['period']) %>" inputmode="numeric" maxlength="4" placeholder="YYMM" aria-label="Periodo de <%= h(item.filename) %>"></td>
-                <td>
-                  <div class="row-actions">
-                    <%# Also on a failed row: the statement can exist by now, and Procesar needs the box. %>
-                    <% if item.exists? && client %><label><input type="checkbox" name="overwrite[<%= token %>]" value="1"> Sobrescribir</label><% end %>
-                    <% if status == :error && client %><button type="submit" name="token" value="<%= token %>" formaction="<%= ledger_path('/inbox/classify') %>">Clasificar otra vez</button><% end %>
-                    <% if client %><button type="submit" name="tokens" value="<%= token %>" data-busy="Procesando…">Procesar</button><% end %>
-                    <button type="submit" name="token" value="<%= token %>" formaction="<%= ledger_path('/inbox/backup') %>" data-busy="Guardando…">Solo guardar PDF</button>
-                    <button type="submit" name="token" value="<%= token %>" formaction="<%= ledger_path('/inbox/discard') %>">Descartar</button>
-                  </div>
-                </td>
-              </tr>
-            <% end %>
-            <%# An upload in a corrida: its status links to the corrida, and nothing changes it until the corrida ends. %>
-            <% held.each do |row| %>
-              <tr>
-                <th scope="row">
-                  <%= h(row.item.filename) %><br>
-                  <a class="status <%= h(row.job.status) %>" href="<%= ledger_path("/jobs/#{h(row.job.id)}") %>"><%= orbit(row.job.status) %><%= job_status(row.job.status) %></a>
-                </th>
-                <td data-label="Cuenta"><%= h(row.item.account) %></td>
-                <td data-label="Periodo"><%= h(row.item.period) %></td>
-                <td></td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-      </div>
-      <% if client && ready.any? %>
-      <p class="actions"><button type="submit" class="primary" name="tokens" value="<%= h(ready.join(' ')) %>" data-busy="Procesando…">Procesar los listos</button></p>
-      <% end %>
+    <ol class="uploads">
+      <% list.each do |row| %><%= erb :_upload, layout: false, locals: { row: row, client: client } %><% end %>
+    </ol>
+    <%# One ready upload has its own Procesar. %>
+    <% if client && ready.size > 1 %>
+    <form class="actions" method="post" action="<%= ledger_path('/inbox/process') %>">
+      <button type="submit" class="primary" name="tokens" value="<%= h(ready.join(' ')) %>" data-busy="Procesando…">Procesar los listos</button>
     </form>
     <% end %>
-    <% if processed.any? %>
-    <h2>Procesados hoy</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Corrida</th>
-            <th>Estado</th>
-            <th>Fin</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% processed.each do |job| %>
-            <%# What to do next, as on Recientes; a failed corrida says so, and its label leads to it. %>
-            <% account, _, period = job.label.rpartition(' ') %>
-            <% count = Frijolero::Dashboard.unclassified(account, period) if job.status == 'ok' %>
-            <% statement = ledger_path("/accounts/#{Rack::Utils.escape_path(account)}/#{h(period)}") %>
-            <tr>
-              <th scope="row"><a href="<%= ledger_path("/jobs/#{h(job.id)}") %>"><%= h(job.label) %></a></th>
-              <td data-label="Estado">
-                <% if count&.positive? %>
-                  <a class="status missing" href="<%= statement %><%= '/review' if rules?(account) %>"><%= count %> por revisar</a>
-                <% elsif count %>
-                  <a class="status received" href="<%= statement %>">listo</a>
-                <% else %>
-                  <span class="status <%= h(job.status) %>"><%= orbit(job.status) %><%= job_status(job.status) %></span>
-                <% end %>
-              </td>
-              <td class="date" data-label="Fin"><%= h(local_time(job.finished_at)) %></td>
-            </tr>
-          <% end %>
-        </tbody>
-      </table>
-    </div>
     <% end %>
   </main>
 </body>

@@ -129,6 +129,35 @@ class InboxTest < Minitest::Test
     refute Dir.exist?(File.dirname(item.pdf))
   end
 
+  # Llenar a mano while the model reads the PDF: the late answer must not replace the choice,
+  # and nothing runs after it.
+  def test_a_late_answer_keeps_the_choice_of_the_person
+    item = @inbox.add(@source, 'a.pdf')
+    after = []
+    worker = Frijolero::Inbox::Worker.new(@inbox, after: ->(token) { after << token }) do
+      @inbox.record(item.token, account: 'AMEX', period: '2608')
+      { account: 'BBVA', period: '2607' }
+    end
+
+    worker.work_one
+
+    assert_equal({ 'account' => 'AMEX', 'period' => '2608' }, @inbox.find(item.token).answer)
+    assert_empty after
+    assert_equal ['a.pdf', 'classification.json'], Dir.children(File.dirname(item.pdf)).sort
+  end
+
+  # The person filled it in before the worker got to it: no model call.
+  def test_an_upload_answered_before_its_turn_costs_no_call
+    item = @inbox.add(@source, 'a.pdf')
+    calls = 0
+    worker = Frijolero::Inbox::Worker.new(@inbox) { calls += 1 }
+    @inbox.record(item.token, account: 'AMEX', period: '2608')
+
+    worker.work_one
+
+    assert_equal 0, calls
+  end
+
   # The queue is in memory: after a restart, the worker takes back the uploads without an answer.
   def test_a_new_worker_queues_every_upload_without_an_answer
     waiting = @inbox.add(@source, 'a.pdf')

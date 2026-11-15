@@ -199,6 +199,7 @@ While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a com
 
 - The page fetches itself and swaps each child of `<main>` (and the error badge) whose HTML changed. So nothing flashes, the scroll stays, a comet keeps its lap until its own part changes, and the job log grows in place. Until November 2026 it was a meta refresh, which reloaded the whole page.
 - It stops when the fresh page has no marker, and after the person types or submits, so it never wipes an edit. A hidden tab sends no request.
+- While a dialog is open (a sheet of the Bandeja), it sends no request and swaps nothing. It goes on when the dialog closes. Typing in a dialog does not stop it, because the close resets the fields of the dialog.
 - A redirect (the session ended) or an error status reloads the page. A failed request tries again on the next tick, so a deploy does not end it.
 - The polled pages are GET routes only, because the script fetches `location.href`.
 - Revisar does not follow "Sugiriendo cuentas": the corrida page leads to Revisar when the guesses are in, and the page then opens whole.
@@ -236,10 +237,10 @@ Over the table, "▲ Transferencias sin pareja: 10,000.00 MXN" shows while `Asse
 ### Upload flow (`app/uploads.rb`)
 
 1. The web form (`POST /upload`, field `pdf[]`) and the iOS Shortcut (`POST /api/upload`, field `pdf`) save each PDF in `incoming/<token>/` and queue it for `Inbox::Worker`. They answer at once: the form redirects to `/inbox`, and the API answers 202 with the URL of the Bandeja of its ledger. If one file is not a PDF, nothing is saved.
-2. A file name like `<Key> YYMM.pdf` needs no model. Any other name costs one model call with the `classify` prompt. Without a model key, the answer is an error that names the key variable, and the Bandeja offers only "Solo guardar PDF".
+2. A file name like `<Key> YYMM.pdf` needs no model. Any other name costs one model call with the `classify` prompt. Without a model key, the answer is an error that names the key variable, and the sheet of the upload offers only "Guardar solo el PDF" and Descartar.
 3. The classifier takes the period from the midpoint of the printed start and end, so AMEX Aug 4 to Sep 3 is `2608`. A doubtful answer becomes `unknown`.
-4. The Bandeja shows the answer, and the person confirms or changes it. The next statement of an account needs no click (see Bandeja). If that statement exists, the row shows the Sobrescribir box, also after a failed job. Without the box, Procesar answers 422 and queues nothing. The job also refuses an existing statement, because its pull can bring one after the queue.
-5. "Procesar" (`POST /inbox/process`) queues a job. "Solo guardar PDF" (`POST /inbox/backup`) puts the PDF in the bucket during the request and removes the upload. It skips the model, the ledger and the job log.
+4. The Bandeja shows the answer. The person processes it with one click, or corrects it in the sheet of the upload. The next statement of an account needs no click (see Bandeja). If that statement exists, the button of the row is Sobrescribir, and the sheet has the Sobrescribir box, also after a failed job. Without overwrite, Procesar answers 422 and queues nothing. The job also refuses an existing statement, because its pull can bring one after the queue.
+5. "Procesar" (`POST /inbox/process`) queues a job and goes back to the Bandeja, which follows the job. "Guardar solo el PDF" (`POST /inbox/backup`) puts the PDF in the bucket during the request and removes the upload. It skips the model, the ledger and the job log.
 
 The buttons that wait on the server have `data-busy`. `reports.js` writes that word on the button and makes the form `inert`, so a second click sends nothing. The `pageshow` event restores them when the back button shows the page from the cache.
 
@@ -249,14 +250,21 @@ The Bandeja holds the uploads that wait for a person. The API answers in JSON, e
 
 - `Inbox` only reads and writes the disk. A page that counts the Bandeja starts no thread.
 - `Inbox::Worker` is a second queue and thread for each ledger, apart from the job worker, so an extraction never holds up a classification. At boot, it queues each upload that has no `classification.json`. A model error becomes the answer (`{"error": …}`), and the worker goes on. On such a row, "Clasificar otra vez" (`POST /inbox/classify`, with a model key) removes the answer and queues the upload again. It refuses an answer that did not fail, because another call costs money.
-- `Inbox#rows` leaves out each upload that a queued or running job holds. Each row has one status: classifying, error, failed (its newest job failed), unknown, exists, repeated (two uploads with the same account and period) or ready. Only ready rows go into "Procesar los listos".
-- The page shows the uploads that a job holds (`Inbox#held`) after the other rows. The status of the job links to it, and the row has no buttons. Before November 2026 these rows were hidden, so an upload that went on its own disappeared from the page with no trace (issue #14).
-- Under the form, "Procesados hoy" lists each upload that left the Bandeja, with the newest job of its token, while that job runs and for 24 hours after it ends. The job deletes the PDF after the extraction, and then commits and makes Revisar's guesses for 10 to 40 s more. Before November 2026 the list showed only finished jobs, so in that gap the upload was on no list, and the page stopped its refresh on "Nada por confirmar". The label links to the job. The status says what to do next, as on Recientes: "N por revisar", "listo", or "falló". A failed job that kept its PDF is a row of the form, not of this list.
-- The page is one form. Each row sends `account[token]`, `period[token]` and `overwrite[token]`. A button sends the tokens to process in `tokens`, so one row and "Procesar los listos" use the same route. The first submit button of the form is hidden and disabled, so Enter in a period field submits nothing.
+- `Inbox#rows` leaves out each upload that a queued or running job holds. Each row has one status: classifying, error, failed (its newest job failed), unknown, exists, repeated (two uploads with the same account and period) or ready. A ready row is "▲ por confirmar", because "listo" means done on Recientes.
+- The page is one list (`inbox_list`), newest upload first. It holds the uploads that wait, the uploads that a job holds (`Inbox#held`), and the uploads that left the Bandeja (`processed_today`). An upload that left shows its newest job, while the job runs and for 24 hours after it ends.
+- The order is the time of the upload: the mtime of the PDF. The job deletes the PDF, so it keeps that time as `uploaded_at`. So an upload keeps its place from the upload to the end of its corrida, and no row moves under the person.
+- Until November 2026, the uploads of a job were hidden, and then a list under the form ("Procesados hoy"). An upload that went on its own disappeared from the page with no trace (issue #14).
+- A row shows what it is (the account and the month, or the file name before an answer), its status and its buttons. Under them, small, are the details: the file name, the printed dates, the error of the classifier or of the job, why it did not go on its own, and when its job ended.
+- A row of a job has "Ver corrida". A row that left the Bandeja says what to do next, as on Recientes: "N por revisar" with Revisar, "listo" with "Ver estado de cuenta", or "falló".
+- The button of a waiting row sends only `tokens`, so the answer of the classifier goes: Procesar, Sobrescribir (with a hidden `overwrite[token]`), Reintentar or "Clasificar otra vez". "Procesar los listos" shows when two rows or more are ready.
+- Each waiting row also has a sheet: "Llenar a mano", or "Corregir" when the answer names a statement. The sheet is a `<dialog>`, with the PDF in a frame (`GET /inbox/<token>/pdf`) next to Cuenta, Periodo and Procesar. The rare actions, "Guardar solo el PDF" and Descartar, are only in the sheet.
+- Cancelar, Esc or any other close resets the fields of the sheet (`reports.js`). Without a model key, the first submit button of the sheet is hidden and disabled, so Enter in a field does not save only the PDF.
+- On a phone, each row is a card, like the tiles of Cuentas: what it is and the status on the top line, the details in small mono, and the buttons as cobalt words in a bar at the bottom. The sheet comes up from the bottom, with the top of the PDF.
 - Procesar writes the choice into `classification.json` before it queues the job. So a row whose job fails comes back as the person left it.
-- The page follows itself every 3 s (`poll.js`) while a row is classifying, and while a job runs (it holds an upload, or it is in "Procesados hoy"). It stops when the person types in a row, so it never loses an edit. Before November 2026 it was a meta refresh, which stopped only when no row could be edited, and which wiped an edit while another row was classifying.
+- A choice made before the classifier answers wins. The worker writes its answer with a hard link (`Inbox#record_first`), which fails when the file exists, and then it skips `auto_process`. An upload with an answer before its turn costs no model call.
+- The page follows itself every 3 s (`poll.js`) while a row is classifying, and while a job holds an upload or runs on one that left. It holds still while a sheet is open. Before November 2026 it was a meta refresh, which stopped only when no row could be edited, and which wiped an edit while another row was classifying.
 - The dashboard shows "▲ N por confirmar" when uploads wait for a person. An upload that a job holds does not count. There is no tab, because four tabs do not fit on a phone.
-- At the owner's monthly cap (`Usage.capped?`), the classifier makes no model call and answers `{"error": "Límite del mes"}`, and "Procesar" and "Reintentar" answer 422. A `<Key> YYMM.pdf` name, "Solo guardar PDF" and a job already in the queue still work. The dashboard shows "Uso del mes: 1.20 de 3.00 USD".
+- At the owner's monthly cap (`Usage.capped?`), the classifier makes no model call and answers `{"error": "Límite del mes"}`, and "Procesar" and "Reintentar" answer 422. A `<Key> YYMM.pdf` name, "Guardar solo el PDF" and a job already in the queue still work. The dashboard shows "Uso del mes: 1.20 de 3.00 USD".
 
 #### Without a click (`App.auto_process`)
 
@@ -282,7 +290,7 @@ A failed job shows "Reintentar" only when a model key is set and `retryable_uplo
 - The `.beancount` of that statement does not exist. A later success for the same label ends the retry.
 - The upload directory still holds the PDF. `Statement` deletes it after the extraction, so a retry is possible only after a failure at the extraction, such as a 429.
 
-The retry runs with overwrite off and does not record the cutoff day. While the PDF is there, the upload also shows in the Bandeja as failed, and Procesar there is a retry too. The job log stores times in UTC. The pages show them in local time, with the status words in Spanish.
+The retry runs with overwrite off and does not record the cutoff day. While the PDF is there, the upload also shows in the Bandeja as failed, and Reintentar there is a retry too. A job of an upload keeps `uploaded_at`, the time of the upload, for the order of the Bandeja. The job log stores times in UTC. The pages show them in local time, with the status words in Spanish.
 
 ### Statement (`lib/statement.rb`)
 

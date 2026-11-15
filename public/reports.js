@@ -41,6 +41,14 @@ document.querySelector('form.review')?.addEventListener('click', (event) => {
   const guess = event.target.closest('button.guess');
   if (guess) guess.closest('li').querySelector('input.account').value = guess.dataset.account;
 });
+// The Bandeja's sheets: a button with data-sheet opens its dialog, and Cancelar (data-close) closes it.
+// On the document, because poll.js replaces the list. Closing resets the fields, as Cancelar promises.
+document.addEventListener('click', (event) => {
+  const opener = event.target.closest('[data-sheet]');
+  if (opener) document.getElementById(opener.dataset.sheet).showModal();
+  event.target.closest('[data-close]')?.closest('dialog').close();
+});
+document.addEventListener('close', (event) => event.target.querySelector?.('form')?.reset(), true);
 window.addEventListener('pageshow', () => {
   for (const button of document.querySelectorAll('button[data-idle]')) {
     button.textContent = button.dataset.idle;

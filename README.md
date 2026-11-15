@@ -32,14 +32,15 @@ configuras uno.
 - Bitácora: las corridas, con su estado, su hora y su salida. Una corrida
   fallida puede tener el botón "Reintentar".
 
-Los PDF que subes esperan en la Bandeja. Ahí confirmas la cuenta y el periodo
-de cada uno, o los cambias. Si ese estado de cuenta ya existe, la Bandeja lo
-dice y ofrece "Sobrescribir". "Solo guardar PDF" guarda el archivo y no
-extrae nada. Recientes dice cuántos hay por confirmar. Si el PDF es el estado
-de cuenta que Recientes espera, la app lo procesa sola (ver
-[setup.md](docs/setup.md#sin-confirmar)). Un PDF que se procesa se queda en la
-Bandeja con el enlace a su corrida. Después pasa a "Procesados hoy", que dice
-qué sigue: por ejemplo, cuántos movimientos hay por revisar.
+Los PDF que subes esperan en la Bandeja, el más nuevo arriba. Cada uno dice la
+cuenta y el periodo que encontró la app, y Procesar lo procesa. "Corregir" abre
+el PDF junto a la cuenta y el periodo, para cambiarlos. Si ese estado de cuenta
+ya existe, el botón dice "Sobrescribir". En la misma hoja, "Guardar solo el
+PDF" guarda el archivo y no extrae nada. Recientes dice cuántos hay por
+confirmar. Si el PDF es el estado de cuenta que Recientes espera, la app lo
+procesa sola (ver [setup.md](docs/setup.md#sin-confirmar)). Un PDF que se
+procesa se queda en su lugar con su corrida. Al terminar, dice qué sigue, por
+ejemplo cuántos movimientos hay por revisar, y se queda ahí 24 horas.
 
 Desde el iPhone, un atajo de iOS manda los PDF a la Bandeja desde la hoja de
 compartir (ver [setup.md](docs/setup.md#subir-desde-el-iphone)).

@@ -219,20 +219,23 @@ Para ver los errores en el teléfono, toma el valor `error` del diccionario.
 Si tiene valor, muestra una alerta con él.
 
 La Bandeja clasifica cada PDF en segundo plano y se actualiza sola mientras
-clasifica. Junto a cada PDF muestra la cuenta y el periodo que encontró, y
-puedes cambiarlos. "Procesar los listos" procesa los PDF marcados con
-● listo. Un PDF con ▲ o ■ necesita tu revisión: no se identificó, ya existe,
-está repetido en la Bandeja, no se clasificó o su corrida falló. Descartar
-borra el PDF.
+clasifica. Cada PDF muestra la cuenta y el periodo que encontró, con un botón
+para procesarlo. "Corregir" ("Llenar a mano" si no lo identificó) abre una hoja
+con el PDF junto a la cuenta y el periodo, para cambiarlos. Con dos o más PDF
+en "▲ por confirmar", "Procesar los listos" los procesa todos. Un PDF con otro
+▲ o con ■ necesita tu revisión: no se identificó, ya existe, está repetido en
+la Bandeja, no se clasificó o su corrida falló. Descartar, en la hoja, borra el
+PDF.
 
-Si el estado de cuenta ya existe, marca "Sobrescribir" antes de Procesar. Sin
-la marca, Procesar no hace nada y te lo dice. Si un PDF no se clasificó, por
+Si el estado de cuenta ya existe, el botón dice "Sobrescribir". En la hoja,
+marca "Sobrescribir" antes de Procesar. Sin la marca, Procesar no hace nada y
+te lo dice. Si un PDF no se clasificó, por
 ejemplo por un error del modelo o por el límite del mes, "Clasificar otra vez"
 le pregunta de nuevo al modelo.
 
 ### Sin confirmar
 
-La app procesa sola un PDF con ● listo cuando es el estado de cuenta que
+La app procesa sola un PDF por confirmar cuando es el estado de cuenta que
 Recientes espera de esa cuenta:
 
 - La cuenta tiene día de corte. El primer estado de cuenta que confirmas lo
@@ -249,22 +252,21 @@ Si un PDF no pasa, espera en la Bandeja con la razón, por ejemplo "No se
 procesó solo: el último periodo cerrado es 2607". Un estado de cuenta viejo,
 para llenar un hueco, siempre espera tu confirmación.
 
-Mientras su corrida trabaja, el PDF se queda en la Bandeja con "○ en cola" o
-"corriendo", con una cuadrícula que se mueve. Esas palabras llevan a la
-corrida. Recientes muestra lo mismo en la celda de ese estado de cuenta, y se
-actualiza sola hasta que la corrida termina. La Bandeja también se actualiza
-sola, salvo cuando tiene un PDF que puedes editar. Cuando la corrida termina de
-leer el PDF, el PDF pasa a "Procesados hoy", abajo en la Bandeja, con la corrida
-"corriendo" hasta que termina, y ahí se queda 24 horas. Ahí "N por revisar" lleva
-a Revisar, "listo" lleva al estado de cuenta y la etiqueta lleva a la corrida.
-Esto también vale para un PDF que procesas con Procesar.
+Mientras su corrida trabaja, el PDF se queda en su lugar en la Bandeja con
+"○ en cola" o "corriendo", con una cuadrícula que se mueve, y "Ver corrida"
+lleva a la corrida. Recientes muestra lo mismo en la celda de ese estado de
+cuenta, y se actualiza sola hasta que la corrida termina. La Bandeja también se
+actualiza sola, salvo mientras una hoja está abierta. Cuando la corrida
+termina, el PDF se queda 24 horas y dice qué sigue: "N por revisar" con
+Revisar, "listo" con "Ver estado de cuenta", o "falló". Esto también vale para
+un PDF que procesas con Procesar.
 
 ## Una corrida que falla
 
 La página de la corrida muestra el error y la salida completa. En Recientes,
 "falló" lleva a esa página. El PDF se queda en `/data/ledgers/<id>/incoming/<hex>/`. Si
 el PDF sigue ahí, la subida también vuelve a la Bandeja con "■ falló", con la
-cuenta y el periodo que elegiste. Procesar la corre otra vez.
+cuenta y el periodo que elegiste. Reintentar la corre otra vez.
 
 Si la corrida falló en la extracción, por ejemplo por el límite de uso del
 modelo, la página muestra "Reintentar". El botón corre la misma subida otra
