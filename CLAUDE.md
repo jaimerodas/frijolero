@@ -43,7 +43,7 @@ This repo:
 ```
 config.ru     runs the migration, then starts App behind Login, Admin, Ledgers and LedgerScope
 app/          the Sinatra process: App, its route files, Dashboard, Jobs, views/
-public/       style.css, reports.js, editor.js, charts.js, and the vendored d3 files
+public/       style.css, reports.js, editor.js, charts.js, poll.js, and the vendored d3 files
 lib/          the pipeline, with no Sinatra; lib/frijolero.rb requires the rest
 prompts/      one directory per prompt type: spec.json, instructions.txt, schema.json
 db/           the SQLite schema, one <n>_*.sql per version
@@ -195,7 +195,13 @@ The palette is Talavera, the cobalt and yolk yellow of Puebla tiles. It replaced
 
 A status is a glyph and a word (`.status.<name>`): ● received or ok, ○ pending or queued, ◐ running, ▲ missing or to do (por confirmar, por revisar), ■ failed. Color is never the only signal. An empty page says what to do next.
 
-While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a comet laps its edge, and the word shimmers. It copies the Orbit loader of beautifului.dev (asked in November 2026). It is CSS only, and with reduced motion the ◐ stays. Each new running status needs `orbit(status)` first inside its element. Motion that outlives its job would lie, so a page with a running status reloads every 3 s (Recientes, the Bitácora, the job page, the Bandeja). The exception is a page where a person types: the Bandeja with a row to edit, and "Sugiriendo cuentas" in Revisar.
+While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a comet laps its edge, and the word shimmers. It copies the Orbit loader of beautifului.dev (asked in November 2026). It is CSS only, and with reduced motion the ◐ stays. Each new running status needs `orbit(status)` first inside its element. Motion that outlives its job would lie, so a page with a running status follows it every 3 s (Recientes, the Bitácora, the job page, the Bandeja). `head(refresh: 3)` writes `<meta name="poll">` and loads `public/poll.js`:
+
+- The page fetches itself and swaps each child of `<main>` (and the error badge) whose HTML changed. So nothing flashes, the scroll stays, a comet keeps its lap until its own part changes, and the job log grows in place. Until November 2026 it was a meta refresh, which reloaded the whole page.
+- It stops when the fresh page has no marker, and after the person types or submits, so it never wipes an edit. A hidden tab sends no request.
+- A redirect (the session ended) or an error status reloads the page. A failed request tries again on the next tick, so a deploy does not end it.
+- The polled pages are GET routes only, because the script fetches `location.href`.
+- Revisar does not follow "Sugiriendo cuentas": the corrida page leads to Revisar when the guesses are in, and the page then opens whole.
 
 Under 40rem, each table becomes a list of blocks. The first cell becomes the heading, and each `td[data-label]` becomes a label and a value. An empty cell disappears. So write a cell that can be empty with no whitespace inside it.
 
@@ -248,7 +254,7 @@ The Bandeja holds the uploads that wait for a person. The API answers in JSON, e
 - Under the form, "Procesados hoy" lists each upload that left the Bandeja, with the newest job of its token, while that job runs and for 24 hours after it ends. The job deletes the PDF after the extraction, and then commits and makes Revisar's guesses for 10 to 40 s more. Before November 2026 the list showed only finished jobs, so in that gap the upload was on no list, and the page stopped its refresh on "Nada por confirmar". The label links to the job. The status says what to do next, as on Recientes: "N por revisar", "listo", or "falló". A failed job that kept its PDF is a row of the form, not of this list.
 - The page is one form. Each row sends `account[token]`, `period[token]` and `overwrite[token]`. A button sends the tokens to process in `tokens`, so one row and "Procesar los listos" use the same route. The first submit button of the form is hidden and disabled, so Enter in a period field submits nothing.
 - Procesar writes the choice into `classification.json` before it queues the job. So a row whose job fails comes back as the person left it.
-- The page refreshes every 3 s while a row is classifying, and while a job runs (it holds an upload, or it is in "Procesados hoy") and no row can be edited. A refresh loses an edit that is not submitted.
+- The page follows itself every 3 s (`poll.js`) while a row is classifying, and while a job runs (it holds an upload, or it is in "Procesados hoy"). It stops when the person types in a row, so it never loses an edit. Before November 2026 it was a meta refresh, which stopped only when no row could be edited, and which wiped an edit while another row was classifying.
 - The dashboard shows "▲ N por confirmar" when uploads wait for a person. An upload that a job holds does not count. There is no tab, because four tabs do not fit on a phone.
 - At the owner's monthly cap (`Usage.capped?`), the classifier makes no model call and answers `{"error": "Límite del mes"}`, and "Procesar" and "Reintentar" answer 422. A `<Key> YYMM.pdf` name, "Solo guardar PDF" and a job already in the queue still work. The dashboard shows "Uso del mes: 1.20 de 3.00 USD".
 

@@ -7,8 +7,8 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <%# While the model answers, and while a corrida runs with no row to edit: a refresh wipes what the person typed. %>
-  <%= head('Bandeja', refresh: rows.any? { |row| row.status == :classifying } || (running && rows.empty?) ? 3 : nil) %>
+  <%# While the model answers or a corrida runs. poll.js stops once the person types, so it wipes nothing. %>
+  <%= head('Bandeja', refresh: rows.any? { |row| row.status == :classifying } || running ? 3 : nil) %>
   <script src="/reports.js" defer></script>
 </head>
 <body>

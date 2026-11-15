@@ -79,7 +79,8 @@ module Frijolero
     end
 
     helpers do
-      # The <head> every page shares. `refresh` adds a meta refresh in seconds.
+      # The <head> every page shares. With `refresh`, poll.js fetches the page again every that many
+      # seconds and swaps what changed, until the fresh page has no `refresh`.
       def head(title = Ledger.current.name, refresh: nil)
         erb :_head, layout: false, locals: { title: title, refresh: refresh }
       end

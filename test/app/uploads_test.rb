@@ -9,6 +9,9 @@ class UploadsTest < Minitest::Test
   include Rack::Test::Methods
   include TestHelpers
 
+  # A page that follows a corrida: poll.js fetches it again until the fresh page has no marker.
+  POLLS = '<meta name="poll" content="3"><script src="/poll.js" defer></script>'
+
   class FakeClient
     attr_reader :extractions
     attr_accessor :classification, :extract_error, :guess_error
@@ -234,14 +237,15 @@ class UploadsTest < Minitest::Test
     refute_includes last_response.body, 'sin pareja'
   end
 
-  def test_dashboard_refreshes_only_while_a_statement_is_in_a_corrida
+  def test_dashboard_polls_only_while_a_statement_is_in_a_corrida
     get '/'
-    refute_includes last_response.body, 'http-equiv="refresh"'
+    refute_includes last_response.body, 'name="poll"'
 
     Frijolero::App.jobs.push(label: "BBVA #{Frijolero::Dashboard.new.periods.last}") { nil }
     get '/'
 
-    assert_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
+    refute_includes last_response.body, 'http-equiv="refresh"'
   end
 
   # The newest job of a statement wins: a retry in the queue hides the failure before it.
@@ -419,35 +423,35 @@ class UploadsTest < Minitest::Test
     refute_includes last_response.body, '<form method="post" action="/inbox/process"'
   end
 
-  def test_an_upload_being_classified_shows_and_the_page_refreshes
+  def test_an_upload_being_classified_shows_and_the_page_polls
     api_upload('estado.pdf')
 
     get '/inbox'
 
     assert_includes last_response.body, 'estado.pdf'
     assert_includes last_response.body, %(<span class="status running">#{ORBIT}clasificando</span>)
-    assert_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
   end
 
-  # Nothing on the page can be edited, so a refresh loses nothing, and "corriendo" never outlives its job.
-  def test_the_inbox_refreshes_while_its_only_rows_are_in_a_corrida
+  # "corriendo" never outlives its job.
+  def test_the_inbox_polls_while_its_only_rows_are_in_a_corrida
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     Frijolero::App.jobs.all.first.status = 'running'
 
     get '/inbox'
 
     assert_includes last_response.body, %(#{ORBIT}corriendo</a>)
-    assert_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
   end
 
-  # A refresh would wipe what the person typed in the other row.
-  def test_the_inbox_does_not_refresh_while_a_row_can_be_edited
+  # poll.js stops once the person types, so a row to edit no longer stops the page from following.
+  def test_the_inbox_polls_while_a_row_can_be_edited
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     classified('BBVA 2508.pdf')
 
     get '/inbox'
 
-    refute_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
   end
 
   def test_a_classified_upload_is_ready_with_its_guess_filled_in
@@ -461,7 +465,7 @@ class UploadsTest < Minitest::Test
     assert_includes last_response.body, %(name="period[#{token}]" value="2608")
     assert_includes last_response.body, '2026-07-24 a 2026-08-23'
     assert_includes last_response.body, %(name="tokens" value="#{token}" data-busy="Procesando…">Procesar los listos)
-    refute_includes last_response.body, 'http-equiv="refresh"'
+    refute_includes last_response.body, 'name="poll"'
   end
 
   def test_an_unknown_account_selects_nothing_but_keeps_the_period
@@ -644,7 +648,7 @@ class UploadsTest < Minitest::Test
 
     assert_includes last_response.body, %(<a href="/jobs/#{job.id}">AMEX 2508</a>)
     assert_includes last_response.body, %(<span class="status running">#{ORBIT}corriendo</span>)
-    assert_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
   end
 
   # A retry runs on the same upload: only its newest corrida shows.
@@ -1047,16 +1051,16 @@ class UploadsTest < Minitest::Test
   end
 
   # The job pages.
-  def test_job_page_refreshes_while_running_and_links_when_done
+  def test_job_page_polls_while_running_and_links_when_done
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     job_id = last_response.location[%r{/jobs/(.+)\z}, 1]
 
     get "/jobs/#{job_id}"
-    assert_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
 
     Frijolero::App.jobs.work_one
     get "/jobs/#{job_id}"
-    refute_includes last_response.body, 'http-equiv="refresh"'
+    refute_includes last_response.body, 'name="poll"'
     assert_includes last_response.body, '/accounts/AMEX/2508'
   end
 
@@ -1149,15 +1153,15 @@ class UploadsTest < Minitest::Test
     assert_includes last_response.body, '<span class="status queued">en cola</span>'
   end
 
-  def test_jobs_index_refreshes_only_while_a_job_is_not_done
+  def test_jobs_index_polls_only_while_a_job_is_not_done
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     get '/jobs'
-    assert_includes last_response.body, 'http-equiv="refresh"'
+    assert_includes last_response.body, POLLS
 
     Frijolero::App.jobs.work_one
     get '/jobs'
 
-    refute_includes last_response.body, 'http-equiv="refresh"'
+    refute_includes last_response.body, 'name="poll"'
   end
 
   def test_pdf_download_redirects_to_s3_presigned_url

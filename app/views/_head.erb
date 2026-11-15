@@ -3,7 +3,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="ledger-root" content="<%= Rack::Utils.escape_html(request.script_name) %>">
   <title><%= Rack::Utils.escape_html(title) %></title>
-  <% if refresh %><meta http-equiv="refresh" content="<%= refresh %>"><% end %>
+  <% if refresh %><meta name="poll" content="<%= refresh %>"><script src="/poll.js" defer></script><% end %>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
