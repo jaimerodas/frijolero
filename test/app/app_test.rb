@@ -5,6 +5,9 @@ require 'rack/test'
 require 'rack/builder'
 require 'fileutils'
 require 'stringio'
+# Two tests use these before any test parses config.ru, which requires them too.
+require_relative '../../app/login'
+require_relative '../../app/ledger_scope'
 
 class AppTest < Minitest::Test
   include Rack::Test::Methods
