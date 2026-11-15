@@ -151,13 +151,16 @@ module Frijolero
 
     HANDLED = POLICIES.keys.freeze
 
+    # The first line of the error's policy, for a page: no log, and no raise, also for a bad key.
+    def self.reason(error) = POLICIES.fetch(error.class).last.call(error).first.delete_prefix('✗ ')
+
     # Logs the error, raises it unless it is recoverable, and else returns its reason.
     def self.report(error)
       recoverable, lines = POLICIES.fetch(error.class)
-      logged = lines.call(error).each { |line| Log.puts line }
+      lines.call(error).each { |line| Log.puts line }
       raise error unless recoverable
 
-      logged.first.delete_prefix('✗ ')
+      reason(error)
     end
   end
 end

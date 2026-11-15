@@ -17,6 +17,9 @@ class InboxTest < Minitest::Test
     FileUtils.remove_entry(@dir)
   end
 
+  # A PDF with other bytes than @source.
+  def other_pdf = File.join(@dir, 'other.pdf').tap { |path| File.write(path, "%PDF-1.4\n%otro\n") }
+
   def test_add_keeps_the_original_name_in_a_directory_of_its_own
     item = @inbox.add(@source, 'Estado de cuenta.pdf')
 
@@ -158,10 +161,102 @@ class InboxTest < Minitest::Test
     assert_equal 0, calls
   end
 
+  # A request answers a "<Key> YYMM.pdf" at once, and does not wait behind the queue.
+  def test_work_answers_one_upload_now
+    after = []
+    worker = Frijolero::Inbox::Worker.new(@inbox, after: ->(token) { after << token }) { { account: 'AMEX' } }
+    item = @inbox.add(@source, 'a.pdf') # after the worker, so its queue is empty
+
+    assert_equal item.token, worker.work(item.token)
+    assert_equal({ 'account' => 'AMEX' }, @inbox.find(item.token).answer)
+    assert_equal [item.token], after
+  end
+
+  # The same PDF twice: the second takes the answer of the first, and costs no model call.
+  def test_a_twin_of_an_answered_upload_takes_its_answer_without_a_call
+    first = @inbox.add(@source, 'a.pdf')
+    @inbox.record(first.token, 'account' => 'AMEX', 'period' => '2608', 'waits' => 'no es el siguiente')
+    calls = 0
+    worker = Frijolero::Inbox::Worker.new(@inbox) { calls += 1 }
+    twin = @inbox.add(@source, 'b.pdf')
+
+    worker.work(twin.token)
+
+    assert_equal 0, calls
+    assert_equal({ 'account' => 'AMEX', 'period' => '2608' }, @inbox.find(twin.token).answer)
+  end
+
+  # The person renamed the file to correct a wrong guess: the name wins, and it costs no call anyway.
+  def test_a_named_twin_keeps_the_answer_of_its_name
+    first = @inbox.add(@source, 'a.pdf')
+    @inbox.record(first.token, 'account' => 'AMEX', 'period' => '2608')
+    worker = Frijolero::Inbox::Worker.new(@inbox) { { account: 'BBVA', period: '2607' } } # as Classifier reads the name
+    named = @inbox.add(@source, 'BBVA 2607.pdf')
+
+    worker.work(named.token)
+
+    assert_equal({ 'account' => 'BBVA', 'period' => '2607' }, @inbox.find(named.token).answer)
+  end
+
+  def test_a_different_file_still_asks_the_model
+    first = @inbox.add(@source, 'a.pdf')
+    @inbox.record(first.token, 'account' => 'AMEX')
+    worker = Frijolero::Inbox::Worker.new(@inbox) { { account: 'BBVA' } }
+    item = @inbox.add(other_pdf, 'b.pdf')
+
+    worker.work(item.token)
+
+    assert_equal({ 'account' => 'BBVA' }, @inbox.find(item.token).answer)
+  end
+
+  # --- the status of a row ------------------------------------------------
+
+  def with_zeus
+    with_ledger_dir do |dir|
+      File.write(File.join(dir, 'config', 'accounts.yaml'), "Zeus:\n  beancount_account: Liabilities:Zeus\n")
+      yield
+    end
+  end
+
+  def add_zeus(name)
+    @inbox.add(@source, name).tap { |item| @inbox.record(item.token, 'account' => 'Zeus', 'period' => '2612') }
+  end
+
+  def job(status, token) = Frijolero::Jobs::Job.new(id: SecureRandom.hex(8), label: 'Zeus 2612', token:, status:)
+
+  def statuses(jobs) = @inbox.rows(jobs).map { |row| [row.item.token, row.status] }
+
+  # Procesar there would start a second job, which fails with "ya existe".
+  def test_a_twin_of_the_upload_of_a_running_job_is_busy
+    with_zeus do
+      running = add_zeus('a.pdf')
+      twin = add_zeus('b.pdf')
+
+      assert_equal [[twin.token, :busy]], statuses([job('running', running.token)])
+    end
+  end
+
+  def test_a_label_with_only_done_jobs_keeps_its_status
+    with_zeus do
+      item = add_zeus('a.pdf')
+
+      assert_equal [[item.token, :ready]], statuses([job('ok', 'f' * 16), job('failed', 'e' * 16)])
+    end
+  end
+
+  # The pending job's upload left the Bandeja: Statement deleted its PDF.
+  def test_a_failed_row_with_a_pending_job_of_its_label_is_busy
+    with_zeus do
+      item = add_zeus('a.pdf')
+
+      assert_equal [[item.token, :busy]], statuses([job('queued', 'f' * 16), job('failed', item.token)])
+    end
+  end
+
   # The queue is in memory: after a restart, the worker takes back the uploads without an answer.
   def test_a_new_worker_queues_every_upload_without_an_answer
     waiting = @inbox.add(@source, 'a.pdf')
-    answered = @inbox.add(@source, 'b.pdf')
+    answered = @inbox.add(other_pdf, 'b.pdf') # another file: a twin would take its answer
     @inbox.record(answered.token, account: 'AMEX')
     seen = []
     worker = Frijolero::Inbox::Worker.new(@inbox) do |pdf|

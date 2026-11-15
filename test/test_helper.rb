@@ -3,6 +3,8 @@
 # Sinatra fixes its environment (and with it host authorization) the first time
 # sinatra/base loads, so this must come before the app.
 ENV['RACK_ENV'] = 'test'
+# Every deploy and bin/dev set it: the links that leave the app (sign-in, the API's Bandeja) start with it.
+ENV['APP_URL'] ||= 'http://example.org'
 
 require_relative '../app/app'
 require 'minitest/autorun'

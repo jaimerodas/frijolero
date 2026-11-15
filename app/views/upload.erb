@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <%= head %>
+  <%= head('Subir estado de cuenta') %>
   <script src="/reports.js" defer></script>
 </head>
 <body>
@@ -9,13 +9,14 @@
   <main>
     <%= erb :_cuentas, layout: false %>
     <h1>Subir estado de cuenta</h1>
-    <% unless self.class.client %>
-      <p class="error" role="alert">Falta <code><%= Frijolero::LLM.key_var %></code>: sin ella la app no clasifica ni extrae. Un PDF llamado <code>Clave YYMM.pdf</code> llega a la Bandeja con su cuenta y su periodo, y se puede guardar sin procesarlo.</p>
+    <% if error %><p class="error" role="alert"><%= h(error) %></p><% end %>
+    <% unless model_ready? %>
+      <p class="error" role="alert"><%= self.class.client ? h(cap_note) : %(Falta <code>#{Frijolero::LLM.key_var}</code>: sin ella) %>, la app no clasifica ni extrae. Un PDF llamado <code>Clave YYMM.pdf</code> llega a la Bandeja con su cuenta y su periodo, y se puede guardar sin procesarlo.</p>
     <% end %>
     <form method="post" action="<%= ledger_path('/upload') %>" enctype="multipart/form-data">
       <label for="pdf">Uno o más PDF</label>
       <input type="file" id="pdf" name="pdf[]" accept="application/pdf" multiple required>
-      <p class="note">Los PDF esperan en la Bandeja hasta que confirmas la cuenta y el periodo de cada uno.</p>
+      <p class="note">Cada PDF se clasifica al llegar. El siguiente estado de cuenta de cada cuenta se procesa solo, y los demás esperan en la Bandeja a que confirmes su cuenta y su periodo.</p>
 
       <p class="actions"><button type="submit" class="primary" data-busy="Subiendo…">Subir</button></p>
     </form>

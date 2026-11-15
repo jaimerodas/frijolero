@@ -42,13 +42,22 @@ document.querySelector('form.review')?.addEventListener('click', (event) => {
   if (guess) guess.closest('li').querySelector('input.account').value = guess.dataset.account;
 });
 // The Bandeja's sheets: a button with data-sheet opens its dialog, and Cancelar (data-close) closes it.
-// On the document, because poll.js replaces the list. Closing resets the fields, as Cancelar promises.
+// On the document, because poll.js replaces the list. Descartar (data-confirm) shows the button after
+// it, which discards. Closing resets the fields, as Cancelar promises, and asks again next time.
 document.addEventListener('click', (event) => {
   const opener = event.target.closest('[data-sheet]');
   if (opener) document.getElementById(opener.dataset.sheet).showModal();
   event.target.closest('[data-close]')?.closest('dialog').close();
+  const ask = event.target.closest('[data-confirm]');
+  if (ask) [ask.hidden, ask.nextElementSibling.hidden] = [true, false];
 });
-document.addEventListener('close', (event) => event.target.querySelector?.('form')?.reset(), true);
+document.addEventListener('close', (event) => {
+  event.target.querySelector?.('form')?.reset();
+  const ask = event.target.querySelector?.('[data-confirm]');
+  if (ask) [ask.hidden, ask.nextElementSibling.hidden] = [false, true];
+}, true);
+// A sheet that the server refused opens again, with its message and the fields as they were sent.
+document.querySelector('dialog[data-open]')?.showModal();
 window.addEventListener('pageshow', () => {
   for (const button of document.querySelectorAll('button[data-idle]')) {
     button.textContent = button.dataset.idle;

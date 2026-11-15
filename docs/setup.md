@@ -224,14 +224,19 @@ para procesarlo. "Corregir" ("Llenar a mano" si no lo identificó) abre una hoja
 con el PDF junto a la cuenta y el periodo, para cambiarlos. Con dos o más PDF
 en "▲ por confirmar", "Procesar los listos" los procesa todos. Un PDF con otro
 ▲ o con ■ necesita tu revisión: no se identificó, ya existe, está repetido en
-la Bandeja, no se clasificó o su corrida falló. Descartar, en la hoja, borra el
-PDF.
+la Bandeja, no se clasificó o su corrida falló. Descartar, en la hoja, pregunta
+una vez más y borra el PDF.
 
 Si el estado de cuenta ya existe, el botón dice "Sobrescribir". En la hoja,
-marca "Sobrescribir" antes de Procesar. Sin la marca, Procesar no hace nada y
-te lo dice. Si un PDF no se clasificó, por
-ejemplo por un error del modelo o por el límite del mes, "Clasificar otra vez"
-le pregunta de nuevo al modelo.
+marca "Sobrescribir si ya existe" antes de Procesar o de "Guardar solo el PDF".
+Sin la marca, la hoja se abre otra vez y te dice qué estado de cuenta ya
+existe. Mientras una corrida trabaja, otro PDF del mismo estado de cuenta dice
+"repetido" y no se procesa hasta que la corrida termina. Si un PDF no se
+clasificó, por ejemplo por un error del modelo, "Clasificar otra vez" le
+pregunta de nuevo al modelo.
+
+Al llegar al límite del mes, la Bandeja lo dice arriba, y hasta el día 1 no
+ofrece los botones que usan el modelo. "Guardar solo el PDF" sigue ahí.
 
 ### Sin confirmar
 
@@ -274,8 +279,8 @@ vez, sin subir el PDF de nuevo. Aparece solo con estas condiciones:
 
 - El PDF sigue en el servidor.
 - La cuenta existe.
-- La app tiene la llave del modelo.
-- Ese estado de cuenta todavía no existe.
+- La app tiene la llave del modelo, y no llegaste al límite del mes.
+- Ese estado de cuenta todavía no existe, y no hay otra corrida de él.
 
 Si no aparece, sube el PDF otra vez. En la Bandeja, Descartar borra una
 subida que ya no sirve. Una corrida que falla después de la extracción ya no

@@ -14,7 +14,7 @@ class UploadsTest < Minitest::Test
 
   class FakeClient
     attr_reader :extractions
-    attr_accessor :classification, :extract_error, :guess_error
+    attr_accessor :classification, :classify_error, :extract_error, :guess_error
 
     # Revisar's guesses, after a good job: the first row goes to Expenses:Food.
     def ask(_text, _spec)
@@ -31,6 +31,7 @@ class UploadsTest < Minitest::Test
     def extract(_path, spec)
       name = spec['format']['name']
       @extractions << name
+      raise @classify_error if @classify_error && name == 'statement_classification'
       return @classification if name == 'statement_classification'
       raise @extract_error if @extract_error
 
@@ -329,6 +330,36 @@ class UploadsTest < Minitest::Test
     assert_empty Frijolero::App.inbox.items
   end
 
+  # A refusal is the form again, with what went wrong, not a bare page.
+  def test_a_refused_upload_shows_the_form_again_and_names_the_file
+    post '/upload', pdf: [pdf_upload('AMEX 2508.pdf'), pdf_upload('foto.png', name: 'foto.png')]
+
+    assert_includes last_response.body, '<p class="error" role="alert">No se subió nada: foto.png no es PDF.</p>'
+    assert_includes last_response.body, 'name="pdf[]"'
+  end
+
+  def test_upload_page_has_its_title_and_says_the_next_statement_goes_on_its_own
+    get '/upload'
+
+    assert_includes last_response.body, '<title>Subir estado de cuenta</title>'
+    assert_includes last_response.body, 'El siguiente estado de cuenta de cada cuenta se procesa solo'
+  end
+
+  def test_at_the_cap_the_upload_page_says_so
+    spend(Frijolero::Usage::DEFAULT_CAP_MICROS)
+
+    get '/upload'
+
+    assert_includes last_response.body, 'Llegaste al límite del mes (3.00 de 3.00 USD). Hasta el 1 de'
+  end
+
+  # A named file needs no model, so it does not wait behind the uploads that do.
+  def test_a_named_file_has_its_answer_at_the_upload
+    post '/upload', pdf: [pdf_upload('AMEX 2508.pdf')]
+
+    assert_equal %w[AMEX 2508], Frijolero::App.inbox.items.first.answer.values_at('account', 'period')
+  end
+
   def test_upload_page_without_a_model_key_says_so_before_the_upload
     Frijolero::App.client = nil
     without_env('OPENAI_API_KEY') { get '/upload' }
@@ -364,10 +395,13 @@ class UploadsTest < Minitest::Test
   end
 
   # /api/ has no ledger prefix, so the link names the ledger of the token.
+  # From APP_URL, as the sign-in links: never from the request's Host header.
   def test_api_upload_links_the_inbox_of_its_ledger
-    post '/api/upload', pdf: pdf_upload('estado.pdf')
+    with_env('APP_URL' => 'https://frijolero.test') do
+      post '/api/upload', { pdf: pdf_upload('estado.pdf') }, 'HTTP_HOST' => 'otro.example'
+    end
 
-    assert_equal({ 'inbox' => 'http://example.org/l/test/inbox' }, JSON.parse(last_response.body))
+    assert_equal({ 'inbox' => 'https://frijolero.test/l/test/inbox' }, JSON.parse(last_response.body))
   end
 
   def test_api_upload_queues_the_classification
@@ -489,13 +523,68 @@ class UploadsTest < Minitest::Test
 
     assert_equal 200, last_response.status
     assert_equal 'application/pdf', last_response.content_type
-    assert_equal "%PDF-1.4\n", last_response.body
+    assert last_response.body.start_with?("%PDF-1.4\n")
   end
 
-  def test_the_pdf_of_an_unknown_upload_is_refused
+  def test_the_pdf_of_an_unknown_upload_is_not_found
     get '/inbox/0123456789abcdef/pdf'
 
+    assert_equal 404, last_response.status
+  end
+
+  # The browser checks the two fields before the server does, and the focus starts on Cuenta.
+  def test_the_sheet_checks_its_fields_and_starts_on_cuenta
+    token = classified('estado.pdf')
+
+    get '/inbox'
+
+    body = last_response.body
+    assert_includes body, %(<select id="sheet-#{token}-account" name="account[#{token}]" required autofocus>)
+    assert_includes body, 'required pattern="\d{4}"'
+  end
+
+  # The person can correct the answer to a statement that exists, so the box is always there.
+  def test_the_sheet_always_offers_sobrescribir
+    token = classified('estado.pdf')
+
+    get '/inbox'
+
+    assert_includes last_response.body, %(<input type="checkbox" name="overwrite[#{token}]" value="1">)
+  end
+
+  # Descartar loses the PDF: it asks once more, and it needs no field.
+  def test_descartar_asks_once_more
+    classified('estado.pdf')
+
+    get '/inbox'
+
+    assert_includes last_response.body, '<button type="button" data-confirm>Descartar</button>'
+    assert_includes last_response.body, 'formaction="/inbox/discard" formnovalidate>Sí, descartar</button>'
+  end
+
+  # A refused sheet opens again with what the person chose and what went wrong. The page is the
+  # answer to a POST, so it does not poll.
+  def test_a_refused_sheet_opens_again_with_the_message_and_the_values
+    token = classified('AMEX 2508.pdf')
+
+    process(token, 'BBVA', '25-08')
+
     assert_equal 422, last_response.status
+    body = last_response.body
+    assert_includes body, %(<dialog class="sheet" id="sheet-#{token}" aria-labelledby="sheet-#{token}-title" data-open>)
+    assert_includes body, '<p class="error" role="alert">El periodo va como AAMM: 2607 es julio de 2026.</p>'
+    assert_includes body, '<option value="BBVA" selected>'
+    assert_includes body, 'value="25-08"'
+    refute_includes body, 'name="poll"'
+  end
+
+  # A row's button has no fields: the message goes over the list.
+  def test_a_refused_button_shows_the_message_over_the_list
+    post '/inbox/discard', token: 'a' * 16
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, '<p class="error" role="alert">Esa subida ya no está en la Bandeja.</p>'
+    refute_includes last_response.body, 'data-open'
   end
 
   # Newest upload first, and an upload keeps its place when it leaves for its corrida.
@@ -555,7 +644,7 @@ class UploadsTest < Minitest::Test
     get '/inbox'
 
     assert_includes last_response.body, '<span class="status missing">ya existe</span>'
-    assert_includes last_response.body, %(name="overwrite[#{token}]" value="1")
+    assert_includes last_response.body, %(<input type="hidden" name="overwrite[#{token}]" value="1">)
     refute_includes last_response.body, 'Procesar los listos'
   end
 
@@ -567,7 +656,7 @@ class UploadsTest < Minitest::Test
 
     get '/inbox'
 
-    assert_includes last_response.body, %(name="overwrite[#{token}]" value="1")
+    assert_includes last_response.body, %(<input type="hidden" name="overwrite[#{token}]" value="1">)
   end
 
   # The job would refuse the statement: no corrida, and the page says what to do.
@@ -578,8 +667,62 @@ class UploadsTest < Minitest::Test
     process(token, 'AMEX', '2508')
 
     assert_equal 422, last_response.status
-    assert_includes last_response.body, 'AMEX 2508 ya existe: marca Sobrescribir'
+    assert_includes last_response.body, 'AMEX agosto 2025 ya existe: marca Sobrescribir.'
     assert_empty Frijolero::App.jobs.all
+  end
+
+  # A stale sheet or a second tab: the upload is already in a corrida.
+  def test_procesar_refuses_an_upload_that_a_corrida_holds
+    token = classified('AMEX 2508.pdf')
+    process(token, 'AMEX', '2508')
+
+    process(token, 'AMEX', '2508')
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'AMEX 2508.pdf ya está en una corrida.'
+    assert_equal 1, Frijolero::App.jobs.all.size
+  end
+
+  # A refusal answers a POST, which poll.js cannot fetch again: the page is still, so nothing moves.
+  def test_a_refused_page_shows_a_running_corrida_without_the_orbit
+    token = classified('AMEX 2508.pdf')
+    process(token, 'AMEX', '2508')
+    Frijolero::App.jobs.all.first.status = 'running'
+
+    process(token, 'AMEX', '2508')
+
+    assert_includes last_response.body, '<span class="status running">corriendo</span>'
+  end
+
+  def test_procesar_refuses_a_statement_already_in_a_corrida
+    process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
+    other = classified('estado.pdf')
+
+    process(other, 'AMEX', '2508')
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'Ya hay una corrida de AMEX agosto 2025: espera a que termine.'
+    assert_equal 1, Frijolero::App.jobs.all.size
+  end
+
+  def test_a_twin_of_an_upload_in_a_corrida_offers_no_procesar
+    process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
+    twin = classified('AMEX 2508.pdf')
+
+    get '/inbox'
+
+    assert_includes last_response.body, '<p class="sub">Ya hay una corrida de AMEX agosto 2025.</p>'
+    refute_includes last_response.body, %(<button type="submit" name="tokens" value="#{twin}" data-busy="Procesando…">)
+  end
+
+  def test_descartar_refuses_an_upload_that_a_corrida_holds
+    token = classified('AMEX 2508.pdf')
+    process(token, 'AMEX', '2508')
+
+    post '/inbox/discard', token: token
+
+    assert_equal 422, last_response.status
+    assert Frijolero::App.inbox.find(token)
   end
 
   def test_two_uploads_of_one_statement_are_both_marked
@@ -610,9 +753,9 @@ class UploadsTest < Minitest::Test
   def test_an_upload_that_was_not_classified_can_be_classified_again
     spend(Frijolero::Usage::DEFAULT_CAP_MICROS)
     token = classified('estado.pdf')
+    Frijolero::DB.execute('DELETE FROM usage') # a new month
     get '/inbox'
     assert_includes last_response.body, %(formaction="/inbox/classify")
-    Frijolero::DB.execute('DELETE FROM usage') # a new month
     @client.classification = bbva('2026-07-24', '2026-08-23')
 
     post '/inbox/classify', token: token
@@ -977,6 +1120,37 @@ class UploadsTest < Minitest::Test
     assert_equal ['frijolero/accounts/AMEX/AMEX 2508.pdf'], @s3.calls
   end
 
+  def test_at_the_cap_the_bandeja_says_so_and_offers_no_model_button
+    classified('AMEX 2508.pdf')
+    spend(Frijolero::Usage::DEFAULT_CAP_MICROS)
+    classified('estado.pdf')
+
+    get '/inbox'
+
+    assert_includes last_response.body, 'Llegaste al límite del mes (3.00 de 3.00 USD). Hasta el 1 de'
+    refute_includes last_response.body, '>Procesar</button>'
+    refute_includes last_response.body, 'Clasificar otra vez'
+  end
+
+  def test_at_the_cap_the_job_page_offers_no_retry
+    job_id = failed_job(classified('AMEX 2508.pdf'))
+    spend(Frijolero::Usage::DEFAULT_CAP_MICROS)
+
+    get "/jobs/#{job_id}"
+
+    refute_includes last_response.body, 'Reintentar'
+  end
+
+  # The provider's own text is in English and can hold ids: the row gets the Spanish line of a
+  # failed job. A bad key does not stop the Bandeja's thread.
+  def test_a_model_error_of_the_classifier_shows_in_spanish
+    @client.classify_error = Frijolero::LLM::AuthenticationError.new('Incorrect API key: sk-abc', status: 401)
+
+    classified('estado.pdf')
+
+    assert_equal({ 'error' => 'OpenAI rechazó la llave. Revisa OPENAI_API_KEY.' }, Frijolero::App.inbox.items.first.answer)
+  end
+
   def test_a_job_queued_before_the_cap_still_runs
     process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
     spend(Frijolero::Usage::DEFAULT_CAP_MICROS)
@@ -1044,13 +1218,13 @@ class UploadsTest < Minitest::Test
     assert_empty Frijolero::App.jobs.all
   end
 
-  # The first upload is in a corrida, so the Bandeja no longer counts it as a repeat.
+  # The first upload is in a corrida: the second waits as a repeat of it.
   def test_a_statement_already_in_a_corrida_waits
     auto('AMEX 2508.pdf')
     token = auto('AMEX 2508.pdf')
 
     assert_equal ['AMEX 2508'], Frijolero::App.jobs.all.map(&:label)
-    assert_equal 'ya hay una corrida de AMEX 2508', waits(token)
+    assert_equal :busy, Frijolero::App.inbox.rows(Frijolero::App.jobs.all).find { |row| row.item.token == token }.status
   end
 
   def test_at_the_cap_a_named_file_waits
@@ -1101,6 +1275,30 @@ class UploadsTest < Minitest::Test
     assert_equal [token], Frijolero::App.inbox.items.map(&:token)
   end
 
+  def test_saving_only_the_pdf_of_an_existing_statement_needs_sobrescribir
+    statement('AMEX', '2508')
+    token = classified('AMEX 2508.pdf')
+    fields = { token: token, account: { token => 'AMEX' }, period: { token => '2508' } }
+
+    post '/inbox/backup', fields
+    assert_equal 422, last_response.status
+    assert_empty @s3.calls
+
+    post '/inbox/backup', fields.merge(overwrite: { token => '1' })
+    assert_equal 303, last_response.status
+    assert_equal ['frijolero/accounts/AMEX/AMEX 2508.pdf'], @s3.calls
+  end
+
+  def test_saving_only_the_pdf_says_where_it_went
+    token = classified('estado.pdf')
+
+    post '/inbox/backup', token: token, account: { token => 'AMEX' }, period: { token => '2508' }
+    follow_redirect!
+
+    assert_includes last_response.body, '<p class="notice">El PDF de <a href="/accounts/AMEX">AMEX agosto 2025</a> ' \
+                                        'quedó guardado, sin procesar.</p>'
+  end
+
   def test_saving_only_the_pdf_rejects_an_unknown_account
     token = classified('AMEX 2508.pdf')
 
@@ -1121,6 +1319,13 @@ class UploadsTest < Minitest::Test
     assert_empty @s3.calls
   end
 
+  def test_discard_says_what_it_discarded
+    post '/inbox/discard', token: classified('estado.pdf')
+    follow_redirect!
+
+    assert_includes last_response.body, '<p class="notice">Descartaste estado.pdf.</p>'
+  end
+
   def test_discard_of_an_unknown_token_is_rejected
     post '/inbox/discard', token: '../incoming'
 
@@ -1139,6 +1344,16 @@ class UploadsTest < Minitest::Test
     get "/jobs/#{job_id}"
     refute_includes last_response.body, 'name="poll"'
     assert_includes last_response.body, '/accounts/AMEX/2508'
+  end
+
+  def test_job_page_names_the_month_and_leads_back_to_the_bandeja
+    process(classified('AMEX 2508.pdf'), 'AMEX', '2508')
+
+    get "/jobs/#{Frijolero::App.jobs.all.first.id}"
+
+    assert_includes last_response.body, '<title>AMEX agosto 2025</title>'
+    assert_includes last_response.body, '<h1>AMEX agosto 2025</h1>'
+    assert_includes last_response.body, '<a class="button" href="/inbox">Ver la Bandeja</a>'
   end
 
   def test_job_page_shows_the_error_for_a_failed_job
@@ -1178,6 +1393,22 @@ class UploadsTest < Minitest::Test
     assert_equal 422, last_response.status
   end
 
+  # Reintentar in the Bandeja queued the upload again: the button of the job page goes, and a
+  # stale one is refused on the job page.
+  def test_no_retry_while_that_statement_is_in_a_corrida
+    token = classified('AMEX 2508.pdf')
+    job_id = failed_job(token)
+    post '/inbox/process', tokens: token
+
+    get "/jobs/#{job_id}"
+    refute_includes last_response.body, 'Reintentar'
+
+    post "/jobs/#{job_id}/retry"
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'Esta corrida ya no se puede reintentar: mira la Bandeja.'
+    assert_equal 2, Frijolero::App.jobs.all.size
+  end
+
   def test_no_retry_without_a_model_key
     job_id = failed_job(classified('AMEX 2508.pdf'))
     Frijolero::App.client = nil
@@ -1206,7 +1437,8 @@ class UploadsTest < Minitest::Test
     process(classified('BBVA 2508.pdf'), 'BBVA', '2508')
     ok = Frijolero::App.jobs.work_one.id
 
-    pages = { '/jobs' => 'AMEX 2508', "/jobs/#{failed}" => 'Reintentar', "/jobs/#{ok}" => 'Ver estado de cuenta' }
+    pages = { '/jobs' => 'AMEX agosto 2025', "/jobs/#{failed}" => 'Reintentar',
+              "/jobs/#{ok}" => 'Ver estado de cuenta' }
     pages.each do |path, text|
       get path, {}, 'SCRIPT_NAME' => LEDGER_ROOT
 
@@ -1226,7 +1458,7 @@ class UploadsTest < Minitest::Test
 
     get '/jobs'
 
-    assert_includes last_response.body, 'AMEX 2508'
+    assert_includes last_response.body, 'AMEX agosto 2025'
     assert_includes last_response.body, '<span class="status queued">en cola</span>'
   end
 
@@ -1290,21 +1522,23 @@ class UploadsTest < Minitest::Test
     (Frijolero::App.inbox.items.map(&:token) - before).first
   end
 
+  # A file named after its statement has its answer at the upload; any other waits for the worker.
   def classified(filename)
-    api_upload(filename).tap { @worker.work_one }
+    api_upload(filename).tap { |token| @worker.work_one unless Frijolero::App.inbox.find(token).answer }
   end
 
   def process(token, account, period, **)
     post '/inbox/process', tokens: token, account: { token => account }, period: { token => period }, **
   end
 
-  # The token of a new upload that went through the Bandeja's own worker on TODAY. The worker
-  # is built after the upload, so it finds the upload waiting for its answer.
+  # The token of a new upload that went through the Bandeja's own worker on TODAY: the request
+  # answers a named file, and the worker's thread any other.
   def auto(filename, classification = nil)
     @client.classification = classification if classification
-    token = api_upload(filename)
-    Date.stub(:today, TODAY) { Frijolero::App.new_inbox_worker(Frijolero::Ledger.current).work_one }
-    token
+    worker = Frijolero::App.inbox_worker = Frijolero::App.new_inbox_worker(Frijolero::Ledger.current)
+    Date.stub(:today, TODAY) do
+      api_upload(filename).tap { |token| worker.work_one unless Frijolero::App.inbox.find(token).answer }
+    end
   end
 
   def bbva(from, to) = { 'account' => 'BBVA', 'period_start' => from, 'period_end' => to }
@@ -1340,9 +1574,10 @@ class UploadsTest < Minitest::Test
     File.write(path, '')
   end
 
+  # Each fake PDF has bytes of its own: the Bandeja copies the answer of an upload with the same bytes.
   def pdf_upload(filename, name: nil)
     path = File.join(@dir, "upload-#{rand(1_000_000)}-#{filename}")
-    File.write(path, "%PDF-1.4\n")
+    File.write(path, "%PDF-1.4\n%#{File.basename(path)}\n")
     Rack::Test::UploadedFile.new(path, 'application/pdf', original_filename: name || filename)
   end
 end

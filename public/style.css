@@ -233,6 +233,8 @@ dialog.sheet[open] { display: grid; grid-template: "pdf head" auto "pdf form" 1f
 .sheet input:not([type="checkbox"]) { width: calc(4ch + 1.5rem + 2px); font-family: var(--mono); }
 .sheet .actions { margin: 1.5rem 0 0; }
 .sheet .more { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+/* Descartar's second question. A display here would beat the hidden attribute, hence the :not. */
+.sheet .more span:not([hidden]) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 /* On a phone, each upload is a card, as the Cuentas tiles: what it is and its status share the top
    line, the details follow small in mono, and the actions are cobalt words that share the bottom
    bar. The sheet rises from the bottom and shows the top of the PDF, where the bank and the period are. */
@@ -243,6 +245,8 @@ dialog.sheet[open] { display: grid; grid-template: "pdf head" auto "pdf form" 1f
   .uploads .what { grid-area: 1 / 1; }
   .uploads > li > .status { grid-area: 1 / 2; text-align: right; }
   .uploads .sub { grid-column: 1 / -1; margin-top: 0.25rem; font-family: var(--mono); font-size: 0.75rem; line-height: 1.5; }
+  /* What went wrong is a sentence, not a file name or a date: it reads better in the text face. */
+  .uploads .sub.loud { font-family: var(--sans); font-size: 0.875rem; }
   .uploads .do { grid-column: 1 / -1; flex-wrap: wrap; gap: 0; margin: 0.875rem -1rem 0; border-top: 1px solid var(--rule); }
   .uploads .do :is(button, .button) { flex: 1 1 0; min-width: max-content; justify-content: center; min-height: 2.75rem; padding-inline: 0.5rem; border: 0; background: none; color: var(--accent); font-weight: 400; }
   .uploads .do > :is(button, .button) + :is(button, .button) { border-left: 1px solid var(--rule); }

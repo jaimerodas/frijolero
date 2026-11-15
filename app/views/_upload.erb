@@ -1,10 +1,14 @@
 <%# One upload of the Bandeja: what it is, its status, its buttons, then the details. An upload that
     waits for a person has a sheet (Llenar a mano, Corregir) with its PDF beside the fields. An upload
-    in a corrida has only the corrida; one that left the Bandeja (no item) is its newest corrida. %>
+    in a corrida has only the corrida; one that left the Bandeja (no item) is its newest corrida.
+    `client` is false when no model call can start. The sheet of `sheet` opens again, refused with
+    `error`, and keeps the fields that the person sent. %>
 <%
   item, job = row.item, row.job
   waiting = item && !row.held?
   answer = item&.answer || {}
+  reopen = waiting && item.token == sheet
+  chosen = reopen ? answer.merge(%w[account period overwrite].to_h { |key| [key, row_param(key, item.token)] }) : answer
   label = item ? item.label : job.label
   account, _, period = label.to_s.rpartition(' ')
   token = h(item&.token || job.token)
@@ -17,16 +21,18 @@
     elsif count then %w[received listo]
     else [job.status, job_status(job.status)]
     end
-  status = %(<span class="status #{h(glyph)}">#{orbit(glyph)}#{word}</span>)
+  # A refusal answers a POST, which poll.js cannot follow: its page is still, so no orbit.
+  status = %(<span class="status #{h(glyph)}">#{orbit(glyph) unless error}#{word}</span>)
   printed = "#{answer['period_start']} a #{answer['period_end']}" if answer['period_start'] && answer['period_end']
   # [text, loud]: the file and the printed dates, then what went wrong or why it waits.
   details = []
   details << [[(item.filename if label), printed].compact.join(', ')] if item && (label || printed)
   details << [answer['error'], true] if waiting && answer['error']
   details << ["No se procesó solo: #{answer['waits']}."] if answer['waits'] && %i[ready repeated].include?(row.status)
+  details << ["Ya hay una corrida de #{label_name(label)}."] if waiting && row.status == :busy
   details << [job.error.to_s.sub(/\A[\w:]+: /, ''), true] if job&.status == 'failed' && (!item || row.status == :failed)
   details << ["terminó el #{local_time(job.finished_at)}"] if !item && job.done?
-  sheet = "sheet-#{token}"
+  sheet_id = "sheet-#{token}"
 %>
 <li>
   <div class="head">
@@ -49,34 +55,38 @@
       <% end %>
     <% end %>
     <%= corrida %>
-    <button type="button" data-sheet="<%= sheet %>"><%= label ? 'Corregir' : 'Llenar a mano' %></button>
+    <button type="button" data-sheet="<%= sheet_id %>"><%= label ? 'Corregir' : 'Llenar a mano' %></button>
   </form>
-  <dialog class="sheet" id="<%= sheet %>" aria-labelledby="<%= sheet %>-title">
-    <h2 id="<%= sheet %>-title"><%= h(item.filename) %></h2>
+  <dialog class="sheet" id="<%= sheet_id %>" aria-labelledby="<%= sheet_id %>-title"<%= ' data-open' if reopen %>>
+    <h2 id="<%= sheet_id %>-title"><%= h(item.filename) %></h2>
     <div class="pdf"><iframe src="<%= ledger_path("/inbox/#{token}/pdf") %>" loading="lazy" title="<%= h(item.filename) %>"></iframe></div>
     <form method="post" action="<%= ledger_path('/inbox/process') %>">
-      <%# Enter presses the first submit button: Procesar, or nothing without a model key. %>
+      <%# Enter presses the first submit button: Procesar, or nothing without a model call. %>
       <% unless client %><button type="submit" disabled hidden></button><% end %>
       <p class="state"><%= status %></p>
+      <% if reopen %><p class="error" role="alert"><%= h(error) %></p><% end %>
       <% if printed %><p class="note">El clasificador leyó del <%= h(answer['period_start']) %> al <%= h(answer['period_end']) %>.</p><% end %>
-      <label for="<%= sheet %>-account">Cuenta</label>
-      <select id="<%= sheet %>-account" name="account[<%= token %>]">
+      <label for="<%= sheet_id %>-account">Cuenta</label>
+      <select id="<%= sheet_id %>-account" name="account[<%= token %>]" required autofocus>
         <option value=""></option>
         <% Frijolero::Config.accounts.each_key do |name| %>
-          <option value="<%= h(name) %>"<%= ' selected' if name == answer['account'] %>><%= h(name) %></option>
+          <option value="<%= h(name) %>"<%= ' selected' if name == chosen['account'] %>><%= h(name) %></option>
         <% end %>
       </select>
-      <label for="<%= sheet %>-period">Periodo</label>
-      <input id="<%= sheet %>-period" name="period[<%= token %>]" value="<%= h(answer['period']) %>" inputmode="numeric" maxlength="4" placeholder="YYMM">
+      <label for="<%= sheet_id %>-period">Periodo</label>
+      <input id="<%= sheet_id %>-period" name="period[<%= token %>]" value="<%= h(chosen['period']) %>" required pattern="\d{4}" title="AAMM: 2607 es julio de 2026" inputmode="numeric" maxlength="4" placeholder="AAMM">
       <p class="note">El mes con más días del estado de cuenta: 2607 es julio de 2026.</p>
-      <% if item.exists? && client %><label><input type="checkbox" name="overwrite[<%= token %>]" value="1"> Sobrescribir</label><% end %>
+      <%# Always: the person can correct the answer to a statement that exists. %>
+      <% if client %><label><input type="checkbox" name="overwrite[<%= token %>]" value="1"<%= ' checked' if chosen['overwrite'] == '1' %>> Sobrescribir si ya existe</label><% end %>
       <p class="actions">
         <% if client %><button type="submit" class="primary" name="tokens" value="<%= token %>" data-busy="Procesando…">Procesar</button><% end %>
         <button type="button" data-close>Cancelar</button>
       </p>
+      <%# Descartar loses the PDF, so it asks once more (reports.js). It needs no field. %>
       <p class="more">
         <button type="submit" name="token" value="<%= token %>" formaction="<%= ledger_path('/inbox/backup') %>" data-busy="Guardando…">Guardar solo el PDF</button>
-        <button type="submit" name="token" value="<%= token %>" formaction="<%= ledger_path('/inbox/discard') %>">Descartar</button>
+        <button type="button" data-confirm>Descartar</button>
+        <span hidden>¿Descartar este PDF? <button type="submit" name="token" value="<%= token %>" formaction="<%= ledger_path('/inbox/discard') %>" formnovalidate>Sí, descartar</button></span>
       </p>
     </form>
   </dialog>

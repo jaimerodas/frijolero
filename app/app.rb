@@ -56,12 +56,15 @@ module Frijolero
       def reports = @reports ||= Reports
 
       # The answer that the Bandeja keeps for one PDF. At the owner's monthly cap there is
-      # no model to ask, but the filename shortcut still answers.
+      # no model to ask, but the filename shortcut still answers. A model error is the
+      # Spanish line of a failed job, not the provider's own text.
       def classify(pdf)
         capped = Usage.capped?(Ledger.current.owner_id)
         Classifier.new(client: capped ? nil : client).classify(pdf).to_h
       rescue Classifier::NoClient
         { error: capped ? 'Límite del mes' : "Falta #{LLM.key_var}" }
+      rescue *LLM::HANDLED => e
+        { error: LLM.reason(e) }
       end
 
       # Only the Default pipeline has rules: links, editor and the detail action.
@@ -102,6 +105,9 @@ module Frijolero
         "#{Period::MONTHS[period[2, 2].to_i - 1]} 20#{period[0, 2]}"
       end
 
+      # A job's label for a person: 'AMEX 2608' → 'AMEX agosto 2026'.
+      def label_name(label) = label.to_s.sub(/ (\d{4})\z/) { " #{period_name(Regexp.last_match(1))}" }
+
       # 1234 → '1,234', '5276.79' → '5,276.79'. Display only.
       def thousands(number) = Converters::Amounts.group(number)
 
@@ -138,11 +144,28 @@ module Frijolero
         {}
       end
 
-      # A 422 unless a new extraction can start: it needs the model key, and the owner
+      # Why a new extraction cannot start, or nil: it needs the model key, and the owner
       # under the monthly cap. A job already in the queue runs anyway.
+      def extraction_refusal
+        return "Falta #{LLM.key_var}: la extracción la necesita" unless self.class.client
+
+        "Llegaste al límite del mes: #{month_usage}" if Usage.capped?(Ledger.current.owner_id)
+      end
+
       def extraction_allowed!
-        halt 422, "Falta #{LLM.key_var}: la extracción la necesita" unless self.class.client
-        halt 422, "Llegaste al límite del mes: #{month_usage}" if Usage.capped?(Ledger.current.owner_id)
+        refusal = extraction_refusal
+        halt 422, refusal if refusal
+      end
+
+      # The pages offer a button that calls the model only when the call can start.
+      def model_ready? = extraction_refusal.nil?
+
+      # The start of the sentence that a page shows at the owner's monthly cap, or nil under it.
+      # The month is the calendar month, so the cap ends on the 1st.
+      def cap_note
+        return unless self.class.client && Usage.capped?(Ledger.current.owner_id)
+
+        "Llegaste al límite del mes (#{month_usage}). Hasta el 1 de #{Period::MONTHS[Date.today.next_month.month - 1]}"
       end
     end
 
@@ -158,16 +181,22 @@ module Frijolero
       def orbit(status) = status == 'running' ? %(<span class="orbit" aria-hidden="true">#{'<i></i>' * 9}</span>) : ''
 
       # [account, period, pdf_path] for a failed job whose upload can still be retried,
-      # or nil: it needs its token, the account, no statement yet, and the PDF still on disk.
+      # or nil: it needs its token, the account, no statement yet and no corrida of it in
+      # the queue, and the PDF still on disk.
       def retryable_upload(job)
         return nil unless job.status == 'failed' && job.token
 
         account, _, period = job.label.rpartition(' ')
-        return nil unless Config.accounts.key?(account)
-        return nil if File.exist?(Config.statement_path(account, period, 'beancount'))
+        return nil unless Config.accounts.key?(account) && statement_free?(account, period)
 
         pdf_path = self.class.inbox.find(job.token)&.pdf # Statement deletes it after the extraction
         pdf_path && [account, period, pdf_path]
+      end
+
+      # The ledger has no such statement, and no corrida is writing one.
+      def statement_free?(account, period)
+        !File.exist?(Config.statement_path(account, period, 'beancount')) &&
+          !self.class.jobs.pending("#{account} #{period}")
       end
     end
 
@@ -186,17 +215,18 @@ module Frijolero
       job = self.class.jobs.find(params[:id])
       halt 404, 'No existe esa corrida' unless job
 
-      erb :job, locals: { job: job }
+      erb :job, locals: { job: job, refusal: nil }
     end
 
     # Queues the same statement again from the upload directory a failed job left behind.
+    # A refusal shows on the job page, which a stale tab or a second click can still send.
     post '/jobs/:id/retry' do
       job = self.class.jobs.find(params[:id])
       halt 404, 'No existe esa corrida' unless job
-      extraction_allowed!
 
       account, period, pdf_path = retryable_upload(job)
-      halt 422, 'Esta corrida no se puede reintentar' unless account
+      refusal = extraction_refusal || ('Esta corrida ya no se puede reintentar: mira la Bandeja.' unless account)
+      halt 422, erb(:job, locals: { job: job, refusal: refusal }) if refusal
 
       new_job = self.class.enqueue_statement(account: account, period: period, pdf_path: pdf_path, overwrite: false)
       redirect "/jobs/#{new_job.id}", 303

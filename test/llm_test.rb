@@ -177,4 +177,17 @@ class LLMTest < Minitest::Test
 
     assert_same error, raised
   end
+
+  # The Bandeja keeps the reason of a failed classification: a bad key is a reason too, not a crash.
+  def test_reason_is_the_spanish_first_line_with_no_log_and_no_raise
+    sink = StringIO.new
+    Frijolero::Log.sink = sink
+
+    reason = with_env('LLM_PROVIDER' => nil) { Frijolero::LLM.reason(Frijolero::LLM::AuthenticationError.new('nope')) }
+
+    assert_equal 'OpenAI rechazó la llave. Revisa OPENAI_API_KEY.', reason
+    assert_empty sink.string
+  ensure
+    Frijolero::Log.sink = $stdout
+  end
 end

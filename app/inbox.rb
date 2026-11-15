@@ -30,8 +30,9 @@ module Frijolero
     end
 
     # status is what the upload needs: :classifying, :error (the classifier failed),
-    # :failed (its job failed), :unknown, :exists, :repeated (another upload has the
-    # same label) or :ready. job is the newest job of the upload, or nil.
+    # :busy (a queued or running job has its label), :failed (its job failed), :unknown,
+    # :exists, :repeated (another upload has the same label) or :ready. job is the
+    # newest job of the upload, or nil.
     Row = Struct.new(:item, :status, :job) do
       # A queued or running job holds the upload: no person can change it until the job ends.
       def held? = job&.done? == false
@@ -45,7 +46,8 @@ module Frijolero
     def rows(jobs)
       rows = with_jobs(jobs).reject(&:held?)
       labels = rows.filter_map { |row| row.item.label }.tally
-      rows.each { |row| row.status = status(row, labels) }
+      busy = jobs.reject(&:done?).filter_map(&:label)
+      rows.each { |row| row.status = status(row, labels, busy) }
     end
 
     # Each upload that a queued or running job holds, oldest first, with that job.
@@ -116,10 +118,12 @@ module Frijolero
       yield tmp, path
     end
 
-    # First where the upload is in the process, then what its answer says.
-    def status(row, labels)
+    # First where the upload is in the process, then what its answer says. :busy comes before
+    # :failed and the answer: a second job of the label would fail with "ya existe".
+    def status(row, labels, busy)
       return :classifying unless row.item.answer
       return :error if row.item.answer['error']
+      return :busy if busy.include?(row.item.label)
       return :failed if row.job&.status == 'failed'
 
       answer_status(row.item, labels)
@@ -152,12 +156,14 @@ module Frijolero
         @start ||= Thread.new { loop { work_one } }
       end
 
-      def work_one
-        token = @queue.pop
+      def work_one = work(@queue.pop)
+
+      # One upload, now. Public, so a request can answer a "<Key> YYMM.pdf" without the queue.
+      def work(token)
         item = @inbox.find(token)
         return token if item.nil? || item.answer
 
-        @after&.call(token) if @inbox.record_first(token, answer(item.pdf))
+        @after&.call(token) if @inbox.record_first(token, twin_answer(item) || answer(item.pdf))
         token
       rescue SystemCallError # discarded, or processed, while the model answered
         token
@@ -169,6 +175,24 @@ module Frijolero
         @classify.call(pdf)
       rescue StandardError => e
         { error: e.message }
+      end
+
+      # The answer of another upload of the same file, so the second costs no model call. The
+      # two then show as repetido. 'waits' goes: it is the reason of the other upload. A name
+      # like "<Key> YYMM.pdf" is the person's choice, and free: classify reads it. This thread
+      # has no ledger to tell a known key, so any such name skips the twin.
+      def twin_answer(item)
+        return if AccountConfig.parse_filename(item.pdf)
+
+        @inbox.items.find { |other| twin?(other, item) }&.answer&.except('waits')
+      end
+
+      # Another upload with a good answer and the same bytes. compare_file checks the size first.
+      def twin?(other, item)
+        other.token != item.token && other.answer && !other.answer['error'] &&
+          FileUtils.compare_file(other.pdf, item.pdf)
+      rescue SystemCallError # a job removed one of the PDFs
+        false
       end
     end
   end

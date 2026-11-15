@@ -12,7 +12,7 @@ module Frijolero
     INBOX_STATUS = { classifying: %w[running clasificando], ready: ['missing', 'por confirmar'],
                      error: ['failed', 'no se clasificó'], failed: %w[failed falló],
                      unknown: ['missing', 'sin identificar'], exists: ['missing', 'ya existe'],
-                     repeated: %w[missing repetido] }.freeze
+                     repeated: %w[missing repetido], busy: %w[missing repetido] }.freeze
 
     # The days after the cutoff day that a statement can still close on its own. Measured
     # on 68 statements: 66 closed on the day, and 2 the day after. Never the day before: a
@@ -26,14 +26,14 @@ module Frijolero
     end
 
     get '/upload' do
-      erb :upload
+      erb :upload, locals: { error: nil }
     end
 
     # One or more PDFs. The answer does not wait for the model: the Bandeja shows each
-    # PDF as the classifier gets to it.
+    # PDF as the classifier gets to it. A refusal is the form again, with what went wrong.
     post '/upload' do
       pdfs = uploaded_pdfs
-      halt 422, 'Sube solo archivos PDF' unless pdfs
+      halt 422, erb(:upload, locals: { error: upload_refusal }) unless pdfs
 
       add_to_inbox(pdfs)
       redirect '/inbox', 303
@@ -49,31 +49,33 @@ module Frijolero
 
       add_to_inbox(pdfs)
       status 202
-      # /api/ has no ledger prefix, so the link names the token's ledger itself.
-      JSON.generate(inbox: url("/l/#{Ledger.current.id}/inbox"))
+      # /api/ has no ledger prefix, so the link names the token's ledger itself. From APP_URL,
+      # never the request's Host header, as the sign-in links.
+      JSON.generate(inbox: "#{ENV.fetch('APP_URL')}/l/#{Ledger.current.id}/inbox")
     end
 
+    # After "Guardar solo el PDF" or Descartar, the redirect names what went, so the row does not
+    # vanish without a word. A label must name an account and a period.
     get '/inbox' do
-      erb :inbox, locals: { list: inbox_list(self.class.jobs.all) }
+      account, _, period = (saved = params[:guardado].to_s).rpartition(' ')
+      saved = nil unless Config.accounts.key?(account) && period.match?(/\A\d{4}\z/)
+      inbox_page(saved: saved, discarded: params[:descartado])
     end
 
     # The PDF of an upload, for the frame of its sheet.
     get '/inbox/:token/pdf' do
-      send_file inbox_item!(params[:token]).pdf, type: 'application/pdf', disposition: 'inline'
+      item = self.class.inbox.find(params[:token]) || halt(404)
+      send_file item.pdf, type: 'application/pdf', disposition: 'inline'
     end
 
     # One route for each way to process: `tokens` lists the uploads. A sheet sends its own
     # account[token] and period[token]; a button on a row and "Procesar los listos" send none,
     # so the classifier's answer goes. Each comes back to the Bandeja, which follows the corrida.
     post '/inbox/process' do
-      extraction_allowed!
+      refusal = extraction_refusal
+      refuse refusal if refusal
       choices = params[:tokens].to_s.split.uniq.map { |token| inbox_choice(token) }
-      halt 422, 'Nada que procesar' if choices.empty?
-      # The job would refuse it after the queue: the person can tick the box now.
-      _, account, period = choices.find do |_, name, yymm, overwrite|
-        !overwrite && File.exist?(Config.statement_path(name, yymm, 'beancount'))
-      end
-      halt 422, "#{account} #{period} ya existe: marca Sobrescribir" if account
+      refuse 'Nada que procesar.' if choices.empty?
 
       choices.each { |choice| self.class.enqueue_inbox(*choice) }
       redirect '/inbox', 303
@@ -85,16 +87,16 @@ module Frijolero
       item, account, period = inbox_choice(params[:token])
       self.class.s3.put(Config.pdf_key(account, period), item.pdf)
       FileUtils.rm_rf(File.dirname(item.pdf))
-      redirect '/inbox', 303
+      redirect "/inbox?#{URI.encode_www_form(guardado: "#{account} #{period}")}", 303
     rescue S3::Error => e
-      halt 502, "No se pudo guardar el PDF: #{Rack::Utils.escape_html(e.message)}"
+      refuse "No se pudo guardar el PDF: #{e.message}", 502
     end
 
     # The classifier failed (a model error, no key, the cap): its answer goes, and the worker
     # asks again. Only then: another call for an answer that did not fail costs the same.
     post '/inbox/classify' do
-      item = inbox_item!(params[:token])
-      halt 422, 'Ese PDF ya está clasificado' unless item.answer&.key?('error')
+      item = waiting_item!(params[:token])
+      refuse "#{item.filename} ya está clasificado." unless item.answer&.key?('error')
 
       self.class.inbox.forget(item.token)
       self.class.inbox_worker.push(item.token)
@@ -102,11 +104,32 @@ module Frijolero
     end
 
     post '/inbox/discard' do
-      self.class.inbox.discard(inbox_item!(params[:token]).token)
-      redirect '/inbox', 303
+      item = waiting_item!(params[:token])
+      self.class.inbox.discard(item.token)
+      redirect "/inbox?#{URI.encode_www_form(descartado: item.filename)}", 303
     end
 
     private
+
+    def inbox_page(error: nil, sheet: nil, saved: nil, discarded: nil)
+      erb :inbox, locals: { list: inbox_list(self.class.jobs.all), error: error, sheet: sheet, saved: saved,
+                            discarded: discarded }
+    end
+
+    # The Bandeja again, with why an action was refused, instead of a bare page. A sheet sends its
+    # own fields, so that sheet opens again with them and the message.
+    def refuse(message, status = 422)
+      sheet = params[:account].keys.first if params[:account].is_a?(Hash)
+      halt status, inbox_page(error: message, sheet: sheet)
+    end
+
+    # Why the upload saved nothing, for the form.
+    def upload_refusal
+      others = [params[:pdf]].flatten.compact.map { |file| upload_name(file) }.reject(&:empty?).grep_v(/\.pdf\z/i)
+      return 'Elige al menos un PDF.' if others.empty?
+
+      "No se subió nada: #{others.join(', ')} #{others.size > 1 ? 'no son' : 'no es'} PDF."
+    end
 
     # [[the temp file, the original name], …] of the uploaded files, or nil unless there
     # is at least one and each one is a PDF. The web form sends pdf[], the Shortcut pdf.
@@ -119,9 +142,15 @@ module Frijolero
     end
 
     # Each PDF in a directory of its own, under its original name, which is what lets
-    # Classifier's filename shortcut fire. Then the classifier thread takes it.
+    # Classifier's filename shortcut fire. A named file needs no model, so it is answered (and
+    # maybe processed) now; the classifier thread takes any other, behind the model calls.
     def add_to_inbox(pdfs)
-      pdfs.each { |source, name| self.class.inbox_worker.push(self.class.inbox.add(source, name).token) }
+      worker = self.class.inbox_worker
+      pdfs.each do |source, name|
+        token = self.class.inbox.add(source, name).token
+        key, = AccountConfig.parse_filename(name)
+        Config.accounts.key?(key) ? worker.work(token) : worker.push(token)
+      end
     end
 
     # Rack leaves a plain multipart filename as BINARY; browsers send it as UTF-8.
@@ -131,8 +160,13 @@ module Frijolero
       file[:filename].to_s.dup.force_encoding(Encoding::UTF_8).scrub
     end
 
-    def inbox_item!(token)
-      self.class.inbox.find(token) || halt(422, 'Token inválido')
+    # The upload of `token` while it waits for a person. A stale page or a second tab can name one
+    # that a job holds: changing it then would race the job.
+    def waiting_item!(token)
+      item = self.class.inbox.find(token) || refuse('Esa subida ya no está en la Bandeja.')
+      return item unless self.class.jobs.all.any? { |job| job.token == item.token && !job.done? }
+
+      refuse "#{item.filename} ya está en una corrida."
     end
 
     def inbox_rows = self.class.inbox.rows(self.class.jobs.all)
@@ -163,15 +197,28 @@ module Frijolero
       jobs.select(&:token).uniq(&:token).reject { |job| job.ended_before?(since) || inbox.find(job.token) }
     end
 
-    # [item, account, period, overwrite] of one Bandeja row, or a 422. Without fields, the answer.
+    # [item, account, period, overwrite] of one Bandeja row, or the Bandeja with why not. Without
+    # fields, the answer.
     def inbox_choice(token)
-      item = inbox_item!(token)
+      item = waiting_item!(token)
       account = row_param(:account, token) || item.account
       period = row_param(:period, token) || item.period
-      halt 422, 'Cuenta inválida' unless Config.accounts.key?(account)
-      halt 422, 'Periodo inválido' unless period.to_s.match?(/\A\d{4}\z/)
+      refuse 'Elige una cuenta de la lista.' unless Config.accounts.key?(account)
+      refuse 'El periodo va como AAMM: 2607 es julio de 2026.' unless period.to_s.match?(/\A\d{4}\z/)
+      overwrite = row_param(:overwrite, token) == '1'
+      writable!(account, period, overwrite)
 
-      [item, account, period, row_param(:overwrite, token) == '1']
+      [item, account, period, overwrite]
+    end
+
+    # Procesar and "Guardar solo el PDF" both write the statement's PDF: not while a job writes it,
+    # and not over a statement that exists without Sobrescribir.
+    def writable!(account, period, overwrite)
+      label = "#{account} #{period}"
+      refuse "Ya hay una corrida de #{label_name(label)}: espera a que termine." if self.class.jobs.pending(label)
+      return if overwrite || !File.exist?(Config.statement_path(account, period, 'beancount'))
+
+      refuse "#{label_name(label)} ya existe: marca Sobrescribir."
     end
 
     def row_param(name, token) = params[name].is_a?(Hash) ? params[name][token] : nil
@@ -222,7 +269,6 @@ module Frijolero
       # the statement that the dashboard expects next, or when the person named the file.
       def auto_hold(item)
         return 'llegaste al límite del mes' if Usage.capped?(Ledger.current.owner_id)
-        return "ya hay una corrida de #{item.label}" if jobs.pending(item.label)
 
         off_schedule(item.account, item.period, item.answer['period_end']) unless item.named?
       end
