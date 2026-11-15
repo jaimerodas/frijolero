@@ -697,7 +697,7 @@ class UploadsTest < Minitest::Test
   def test_a_failed_upload_keeps_its_error_and_loses_its_buttons_once_its_pdf_is_gone
     token = classified('AMEX 2508.pdf')
     job_id = failed_job(token)
-    error = '<p class="sub loud">Statement terminó con error</p>' # the job's error, with no class name
+    error = '<p class="sub loud">OpenAI llegó a su límite de uso: reintenta en un minuto.</p>'
     get '/inbox'
     assert_includes last_response.body, error
     assert_includes last_response.body, '>Reintentar</button>'
@@ -860,7 +860,7 @@ class UploadsTest < Minitest::Test
 
     job = Frijolero::App.jobs.work_one
 
-    assert_includes job.error, 'overwrite_declined'
+    assert_equal 'AMEX 2508 ya existe: marca Sobrescribir', job.error
     refute_includes @order, :commit_and_push
     assert Dir.exist?(File.join(@incoming, token))
   end
@@ -1148,7 +1148,7 @@ class UploadsTest < Minitest::Test
 
     get "/jobs/#{job.id}"
 
-    assert_includes last_response.body, 'overwrite_declined'
+    assert_includes last_response.body, '<p class="error" role="alert">AMEX 2508 ya existe: marca Sobrescribir</p>'
   end
 
   # A 429 fails the job at extraction, before the local PDF is deleted, so the upload can run again.

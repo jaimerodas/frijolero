@@ -129,31 +129,35 @@ module Frijolero
 
     # One entry per error class: what to log, and whether the statement ends with
     # ERROR (recoverable: upload again) or the job raises (fix the key or the credit).
+    # The first line is in Spanish: a recoverable error's first line is the reason of the failed job.
     POLICIES = {
       InsufficientQuotaError => [false, lambda { |e|
-        ["✗ #{provider.name} rejected the request: out of credits.", "    Detail: #{e.message}"]
+        ["✗ #{provider.name} rechazó la llamada: no queda crédito.", "    Detalle: #{e.message}"]
       }],
       AuthenticationError => [false, lambda { |e|
-        ["✗ #{provider.name} rejected the API key. Check #{key_var}.", "    Detail: #{e.message}"]
+        ["✗ #{provider.name} rechazó la llave. Revisa #{key_var}.", "    Detalle: #{e.message}"]
       }],
       RateLimitError => [true, lambda { |e|
-        ["✗ #{provider.name} rate limit hit, try again in a few seconds.", "    Detail: #{e.message}"]
+        ["✗ #{provider.name} llegó a su límite de uso: reintenta en un minuto.", "    Detalle: #{e.message}"]
       }],
       NetworkError => [true, lambda { |e|
-        ["✗ Network error calling #{provider.name}: #{e.message}", '    Check your internet connection.']
+        ["✗ Error de red con #{provider.name}: #{e.message}"]
       }],
       APIError => [true, lambda { |e|
         status = e.status ? " (HTTP #{e.status})" : ''
-        ["✗ #{provider.name} returned an error#{status}: #{e.message}"]
+        ["✗ #{provider.name} respondió con un error#{status}: #{e.message}"]
       }]
     }.freeze
 
     HANDLED = POLICIES.keys.freeze
 
+    # Logs the error, raises it unless it is recoverable, and else returns its reason.
     def self.report(error)
       recoverable, lines = POLICIES.fetch(error.class)
-      lines.call(error).each { |line| Log.puts line }
+      logged = lines.call(error).each { |line| Log.puts line }
       raise error unless recoverable
+
+      logged.first.delete_prefix('✗ ')
     end
   end
 end

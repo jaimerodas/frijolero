@@ -140,8 +140,30 @@ class StatementTest < Minitest::Test
       @client.extract_error = Frijolero::LLM::APIError.new('boom', status: 500)
       pdf = pdf_in_temp_dir('AMEX 2508.pdf')
 
-      assert_equal Frijolero::Statement::ERROR, statement(pdf).process
-      assert_includes @sink.string, 'OpenAI returned an error (HTTP 500): boom'
+      run = statement(pdf)
+
+      assert_equal Frijolero::Statement::ERROR, run.process
+      assert_includes @sink.string, 'OpenAI respondió con un error (HTTP 500): boom'
+      assert_equal 'OpenAI respondió con un error (HTTP 500): boom', run.failure
+    end
+  end
+
+  # The job fails with the reason, so the Bandeja and the job page can say what to do.
+  def test_each_failure_keeps_its_reason
+    with_configured_ledger do |dir|
+      @client.extract_error = Frijolero::LLM::RateLimitError.new('slow down', status: 429)
+      rate_limited = statement(pdf_in_temp_dir('AMEX 2508.pdf'))
+      rate_limited.process
+      unknown = statement(pdf_in_temp_dir('NOPE 2508.pdf'), account: 'NOPE')
+      unknown.process
+      FileUtils.mkdir_p(File.dirname(beancount_path(dir)))
+      File.write(beancount_path(dir), 'sentinel')
+      existing = statement(pdf_in_temp_dir('AMEX 2508.pdf'))
+      existing.process
+
+      assert_equal 'OpenAI llegó a su límite de uso: reintenta en un minuto.', rate_limited.failure
+      assert_equal 'La cuenta NOPE ya no está en accounts.yaml', unknown.failure
+      assert_equal 'AMEX 2508 ya existe: marca Sobrescribir', existing.failure
     end
   end
 
@@ -190,12 +212,13 @@ class StatementTest < Minitest::Test
       @client.payload = { 'transactions' => [{ 'date' => 'x' }] }
       pdf = pdf_in_temp_dir('AMEX 2508.pdf')
 
-      status = statement(pdf).process
+      run = statement(pdf)
 
-      assert_equal Frijolero::Statement::ERROR, status
+      assert_equal Frijolero::Statement::ERROR, run.process
       assert_path_exists pdf
       refute_path_exists json_path(dir)
       assert_includes @sink.string, 'transactions[0] lacks description'
+      assert_includes run.failure, 'transactions[0] lacks description'
     end
   end
 

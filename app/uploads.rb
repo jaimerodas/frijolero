@@ -277,7 +277,7 @@ module Frijolero
           after&.call
           repo.commit_and_push(label)
         end
-        raise "Statement terminó con #{status}" unless status == Statement::OK
+        raise statement.failure unless status == Statement::OK
 
         FileUtils.rm_rf(upload_dir)
       end

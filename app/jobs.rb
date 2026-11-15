@@ -76,9 +76,10 @@ module Frijolero
     def run_body(job, body)
       with_log_capture(job) { body.call(job) }
       job.status = 'ok'
+    # A plain raise is a message for the person. Any other class is a bug, and its name helps.
     rescue StandardError => e
       job.status = 'failed'
-      job.error = "#{e.class}: #{e.message}"
+      job.error = e.instance_of?(RuntimeError) ? e.message : "#{e.class}: #{e.message}"
     end
 
     def with_log_capture(job)

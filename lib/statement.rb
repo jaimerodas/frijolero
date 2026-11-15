@@ -12,6 +12,9 @@ module Frijolero
     OK = :ok
     ERROR = :error
 
+    # Why process did not end OK, for the person: the job fails with it.
+    attr_reader :failure
+
     def initialize(pdf_path, client:, s3:, account:, period:, overwrite: false)
       @pdf_path = pdf_path
       @client = client
@@ -19,7 +22,6 @@ module Frijolero
       @account_name = account
       @date_str = period
       @overwrite = overwrite
-      @filename = File.basename(pdf_path)
     end
 
     # The account can be gone by the time the job runs: its first step is a pull.
@@ -27,26 +29,29 @@ module Frijolero
     # job commits there.
     def process(&)
       @account_config = Config.accounts[@account_name]
-      unless @account_config
-        Log.puts "✗ #{@filename}: No account configuration found for '#{@account_name}'"
-        return NO_ACCOUNT_CONFIG
-      end
+      return stop(NO_ACCOUNT_CONFIG, "La cuenta #{@account_name} ya no está en accounts.yaml") unless @account_config
 
-      Log.puts "== Processing: #{@filename}"
+      Log.puts "== Processing: #{File.basename(@pdf_path)}"
       Log.puts "Account: #{@account_name}"
-      return OVERWRITE_DECLINED if blocked_by_existing?
+      return stop(OVERWRITE_DECLINED, "#{@account_name} #{@date_str} ya existe: marca Sobrescribir") if blocked?
 
       run_pipeline(&)
     end
 
     private
 
+    def stop(status, reason)
+      Log.puts "✗ #{reason}"
+      @failure = reason
+      status
+    end
+
     def output_paths
       @output_paths ||= %i[beancount json].to_h { |ext| [ext, Config.statement_path(@account_name, @date_str, ext)] }
     end
 
     # There is no terminal to ask, so the caller decides with overwrite:.
-    def blocked_by_existing?
+    def blocked?
       return false if @overwrite
 
       json, beancount = output_paths.values_at(:json, :beancount)
@@ -72,11 +77,10 @@ module Frijolero
       discard_local_pdf
       Log.puts pipeline.summary(transactions)
     rescue *LLM::HANDLED => e
-      LLM.report(e)
+      @failure = LLM.report(e)
       ERROR
     rescue StandardError => e
-      Log.puts "✗ ERROR processing #{@filename}: #{e.message}"
-      ERROR
+      stop(ERROR, e.message)
     else
       Ledger.lock do
         save_json(transactions)
@@ -117,8 +121,7 @@ module Frijolero
       yaml_path = Config.rules_path(@account_name)
 
       if yaml_path && File.exist?(yaml_path)
-        stats = Detailer.new(output_paths[:json], yaml_path).run
-        Log.detailer_stats(stats)
+        Log.detailer_stats(Detailer.new(output_paths[:json], yaml_path).run)
       else
         Log.puts 'ℹ No detailer config found, skipping enrichment'
       end

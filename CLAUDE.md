@@ -304,7 +304,9 @@ The retry runs with overwrite off and does not record the cutoff day. While the 
 6. Delete the local PDF.
 7. Save the JSON, apply the rules (when the pipeline has rules and the account has a rules file), convert, and add the `include` line.
 
-The order protects the PDF. The bucket has it before the paid step, and the local copy survives each failure before step 6. `LLM.report` gives each `LLM::Error` class a policy. A recoverable error (rate limit, network, API) gives the result `ERROR`, so the job fails with that status. A bad key or no credit raises again.
+The order protects the PDF. The bucket has it before the paid step, and the local copy survives each failure before step 6. `LLM.report` gives each `LLM::Error` class a policy. A recoverable error (rate limit, network, API) gives the result `ERROR`. A bad key or no credit raises again.
+
+Each result other than `OK` keeps its reason in Spanish (`Statement#failure`), and the job fails with it. So the Bandeja and the job page say what went wrong, such as "OpenAI llegó a su límite de uso: reintenta en un minuto.", and not only that the job failed. A plain `raise` in a job body is a message for the person, so `Jobs` keeps only its text. Any other error class is a bug, and the job keeps the class name.
 
 Steps 3 to 6 take minutes and hold no lock. Step 7 and the caller's block (the cutoff day and the commit) run in one `Ledger.lock`. An error there raises, and the job fails with its message.
 

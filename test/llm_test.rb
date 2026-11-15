@@ -167,7 +167,7 @@ class LLMTest < Minitest::Test
   def test_a_recoverable_error_is_logged_with_the_provider_name
     out = with_env('LLM_PROVIDER' => 'anthropic') { report(Frijolero::LLM::APIError.new('boom', status: 500)) }
 
-    assert_includes out, 'Anthropic returned an error (HTTP 500): boom'
+    assert_includes out, 'Anthropic respondió con un error (HTTP 500): boom'
   end
 
   def test_a_bad_key_is_logged_and_raised
