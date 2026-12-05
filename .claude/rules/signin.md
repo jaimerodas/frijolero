@@ -1,0 +1,47 @@
+---
+paths:
+  - "app/login.rb"
+  - "app/passkeys.rb"
+  - "app/profile.rb"
+  - "lib/signin.rb"
+  - "lib/passkeys.rb"
+  - "lib/api_tokens.rb"
+  - "lib/postmark.rb"
+  - "public/passkeys.js"
+  - "app/views/login.erb"
+  - "app/views/passkeys.erb"
+  - "bin/signin-link"
+  - "db/*.sql"
+  - "test/signin_test.rb"
+  - "test/passkeys_test.rb"
+  - "test/fake_passkey.rb"
+  - "test/postmark_test.rb"
+  - "test/api_tokens_test.rb"
+  - "test/app/passkeys_test.rb"
+  - "test/app/app_test.rb"
+---
+
+# Sign-in (`app/login.rb`, `lib/signin.rb`, `lib/passkeys.rb`)
+
+- `Login` (`app/login.rb`) is the outer middleware, in front of the rest. So its pages have no current ledger, and they must not read one. It owns `/login`, `/login/<token>`, `/login/challenge`, `/login/passkey` and `/logout`. It sends each request without a valid session to `/login`.
+  - A session is valid while its user is active and its `session_version` matches. Login puts the user in `env['frijolero.user']`.
+  - A request to `/api/` needs `Authorization: Bearer <token>` instead, with a token from `api_tokens` (`lib/api_tokens.rb`) whose ledger has an active owner, and gets a JSON 401 without it. The database keeps only the SHA-256 of a token, and the token names its ledger. The Shortcut's token was `API_TOKEN` until Stage 4; the migration of Stage 1 put it in the table.
+  - `App` and its tests never see auth.
+- Sign-in is by email link (`lib/signin.rb`) or by passkey. There are no passwords.
+  - A link works once, for 15 minutes. The database keeps only the SHA-256 of its token.
+  - `GET /login/<token>` only shows a button, because mail scanners open the links in an email. The POST signs in.
+  - `POST /login` answers with the same page for every email: "Revisa tu correo" in place of the form, with the address as typed. A user gets at most 1 link a minute and 5 an hour. The links that change the email have their own count, because they go to another inbox.
+  - The link page sends `Referrer-Policy: no-referrer`, because its URL holds the token and it loads Google Fonts.
+  - A person changes their email on Mi cuenta. The app mails a sign-in link with `new_email` to the new address, and the email changes only when they enter with it, so the click proves that they read that inbox. The old address gets a notice. The form never says that another user has the email: the click refuses it then (`Signin::EmailTaken`), and the UNIQUE column decides. Over the limit, the form sends nothing and shows the same notice. In a browser check, one click reached the server twice: the link went out, and the second request read "limit". A passkey keeps the old email as its name in the autofill, because the server cannot rename it on the device.
+  - `bin/signin-link <email>` prints a link. It is the way in when the email fails: `kamal app exec --reuse 'bin/signin-link <email>'`. `/up` and the static files are outside it. `Login` serves the static files itself, so a static setting (such as `static_cache_control`) goes on `Login`; on `App` it does nothing.
+- A passkey (`lib/passkeys.rb`, `public/passkeys.js`) is the other way in. An invited person enters the first time with the email link. Then they make a passkey at `/passkeys` (Opciones → "Llaves de acceso").
+  - The login page offers the passkeys in the autofill of the email field (`autocomplete="email webauthn"`, conditional mediation). `passkeys.js` fetches the options from `POST /login/challenge`. So the challenge is never in the page, and `POST /login` still answers the same page for every email.
+  - The line under the form, "¿Ya tienes una llave de acceso? Entra con ella", asks for a passkey at once (`mediation: 'optional'`), for a person who does not see the autofill. It is `hidden` in the HTML, and `passkeys.js` shows it only in a browser with `PublicKeyCredential`. A browser allows one request at a time, so each request aborts the one before it, and a closed prompt starts the autofill again.
+  - The challenge waits in the session for 5 minutes. The first answer removes it, so an answer works once.
+  - The site is the host of `APP_URL`, and the origin is `APP_URL`. A new domain makes every passkey useless. The email link still works.
+  - The app asks for no attestation, so it parses no CBOR. The browser gives the public key as DER (`getPublicKey()`), and OpenSSL checks the signature. The algorithms are ES256 and RS256. The `webauthn` gem would add 7 gems for the same checks.
+  - A sign-in needs the UV flag (Face ID, Touch ID or a PIN), because the passkey replaces the email. It ignores the sign count, because a synced passkey always sends 0.
+  - The passkey routes come before `/login/:token` in `app/login.rb`. Else Sinatra takes `challenge` and `passkey` as tokens.
+  - Block stops the passkeys of a user, because the user is not active. "Cerrar sesiones" keeps them.
+  - A passkey that the person deletes at `/passkeys` stays on the device, and the autofill still offers it. The sign-in then fails with a message.
+  - `test/fake_passkey.rb` is an authenticator for the tests. There is no JavaScript test. In a browser, the WebAuthn panel of Chrome DevTools gives a virtual authenticator.

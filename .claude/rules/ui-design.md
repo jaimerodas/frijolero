@@ -1,6 +1,6 @@
 ---
 paths:
-  - "app/views/**"
+  - "app/views/**/*"
   - "public/style.css"
   - "public/poll.js"
 ---
