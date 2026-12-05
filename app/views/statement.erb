@@ -80,7 +80,10 @@
                 <div class="posting">
                   <% if tx[:payee] %><span><%= h(tx[:payee]) %></span><% end %>
                   <% if tx[:narration] %><span class="note"><%= h(tx[:narration]) %></span><% end %>
-                  <% tx[:accounts].each do |name| %>
+                  <% tx[:accounts].each_with_index do |name, i| %>
+                    <%# In a split, what this account takes of the row's amount. %>
+                    <% share = tx[:shares]&.at(i) %>
+                    <% if share %><span class="share"><% end %>
                     <% if name == 'Expenses:FIXME' %>
                       <span class="status missing">sin clasificar</span>
                       <form method="post" action="<%= root %>/rules/from">
@@ -92,6 +95,7 @@
                     <% else %>
                       <code><%= h(name) %></code>
                     <% end %>
+                    <% if share %><data class="<%= share.negative? ? 'debit' : 'credit' %>" value="<%= h(share.to_s('F')) %>"><%= money(share) %></data></span><% end %>
                   <% end %>
                 </div>
               </div>
@@ -122,6 +126,8 @@
                 given = {} unless given.is_a?(Hash)
                 error = review[:errors][line]
                 guessed = guesses[Frijolero::Suggestions.key(tx)] || []
+                # What Cuenta classifies: the row's amount, or what an earlier split left without an account.
+                unclassified = tx[:shares] ? tx[:shares][tx[:accounts].index('Expenses:FIXME')] : tx[:amount]
                 # The first guess starts in the field, so Guardar saves it unless the person changes it.
                 chosen = given.fetch('account', guessed.first)
                 others = guessed - [chosen]
@@ -131,14 +137,26 @@
                 <div class="entry">
                   <div><%= h(merchant) %><% if tx[:flag] == '!' %> <span class="flag">!</span><% end %></div>
                   <% if tail %><div class="tail"><%= h(tail) %></div><% end %>
+                  <%# A row that a split left with a part to classify: the parts that have an account, and what is left. %>
+                  <% if tx[:shares] %>
+                    <div class="posting">
+                      <% tx[:accounts].zip(tx[:shares]).each do |name, share| %><span class="share"><% if name == 'Expenses:FIXME' %><span class="status missing">sin clasificar</span><% else %><code><%= h(name) %></code><% end %><% if share %><data class="<%= share.negative? ? 'debit' : 'credit' %>" value="<%= h(share.to_s('F')) %>"><%= money(share) %></data><% end %></span><% end %>
+                    </div>
+                  <% end %>
                   <div class="fields">
                     <input name="choice[<%= line %>][account]" value="<%= h(chosen) %>" class="account" list="review-accounts" placeholder="Cuenta" aria-label="Cuenta de <%= h(merchant) %>" autocomplete="off" spellcheck="false">
                     <input name="choice[<%= line %>][payee]" value="<%= h(given.fetch('payee', tx[:payee])) %>" list="review-payees" placeholder="Payee" aria-label="Payee de <%= h(merchant) %>">
                     <input name="choice[<%= line %>][narration]" value="<%= h(given.fetch('narration', tx[:narration])) %>" placeholder="Narración" aria-label="Narración de <%= h(merchant) %>">
                     <label><input type="checkbox" name="choice[<%= line %>][rule]" value="1" class="remember"<% if given['rule'] %> checked<% end %>> Regla</label>
+                    <button type="button" class="divide">Dividir</button>
                     <%# Shown only while Regla is ticked: the rule applies to every description that starts with it. %>
                     <input name="choice[<%= line %>][pattern]" value="<%= h(given['pattern'] || Frijolero::StatementReview.pattern(tx[:description])) %>" class="pattern" aria-label="La regla aplica a lo que empieza con" spellcheck="false">
                   </div>
+                  <%# What "Dividir" takes out of the row: each part is an account and an amount, and Cuenta keeps the rest. %>
+                  <div class="parts"><% Frijolero::TransactionFields.parts(given['parts']).each do |part_account, part_amount| %><%= erb :_review_part, layout: false, locals: { line: line, merchant: merchant, account: part_account, amount: part_amount } %><% end %></div>
+                  <template><%= erb :_review_part, layout: false, locals: { line: line, merchant: merchant, account: '', amount: '' } %></template>
+                  <%# reports.js shows it while the row has a part, with the subtraction. The server does the real one. %>
+                  <p class="rest note" data-whole="<%= h(unclassified&.abs&.to_s('F')) %>" hidden>Cuenta se queda con <data></data> <%= h(tx[:currency]) %></p>
                   <%# The guesses that the field does not hold: "Otras" says that the field holds one. %>
                   <% if others.any? %><p class="guesses"><%= others.size < guessed.size ? 'Otras:' : 'Sugeridas:' %> <% others.each do |name| %><button type="button" class="guess" data-account="<%= h(name) %>"><%= h(name) %></button><% end %></p><% end %>
                   <% if error %><span class="status failed"><%= h(error) %></span><% end %>

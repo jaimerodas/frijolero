@@ -206,6 +206,29 @@ class StatementsTest < Minitest::Test
     refute_includes last_response.body, '/review'
   end
 
+  # A split made with Dividir: each account with what it takes, in the sign of the row.
+  def test_ver_shows_what_each_account_of_a_split_takes
+    write_statement('AMEX', '2508', json: {}, beancount: <<~BEAN)
+      2025-08-01 * "FARMACIA"
+        Liabilities:Amex  -850.00 MXN
+        Expenses:FIXME  520.00 MXN
+        Assets:Por-cobrar:Ana  330.00 MXN
+
+      2025-08-02 * "OXXO"
+        Liabilities:Amex  -100.00 MXN
+        Expenses:Food
+    BEAN
+
+    get '/accounts/AMEX/2508'
+
+    body = last_response.body.gsub(/\s+/, ' ')
+    assert_includes body, '<span class="status missing">sin clasificar</span>'
+    assert_includes body, '<data class="debit" value="-520.0">-520.00</data></span>'
+    assert_includes body, '<span class="share"> <code>Assets:Por-cobrar:Ana</code> ' \
+                          '<data class="debit" value="-330.0">-330.00</data></span>'
+    assert_equal 2, body.scan('class="share"').size
+  end
+
   def test_account_with_a_space_in_the_url
     write_accounts_yaml(extra: "BBVA TDC:\n  beancount_account: \"Assets:BBVA\"\n")
     write_statement('BBVA TDC', '2508', json: { 'transactions' => [] }, beancount: '')

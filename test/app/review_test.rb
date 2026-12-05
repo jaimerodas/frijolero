@@ -304,6 +304,95 @@ class ReviewTest < Minitest::Test
     assert_equal before, main
   end
 
+  # Dividir: the row keeps the rest, and each part is a posting under it with its amount.
+  def test_each_row_can_be_divided
+    get '/accounts/AMEX/2610/review'
+
+    assert_equal 4, last_response.body.scan('<button type="button" class="divide">Dividir</button>').size
+    assert_includes last_response.body, '<template><div class="fields part">'
+    assert_includes last_response.body, 'name="choice[5][parts][][account]" value=""'
+    assert_includes last_response.body, 'name="choice[5][parts][][amount]" value=""'
+  end
+
+  def test_a_part_goes_under_the_row_with_its_amount_and_the_row_keeps_the_rest
+    save('1' => { account: 'Expenses:Utilities:Phone', narration: 'Plan',
+                  parts: [{ account: 'Expenses:Home:Supplies', amount: '99' }, { account: '', amount: '' }] })
+
+    assert_equal 303, last_response.status
+    assert_equal <<~BEAN, File.read(@path).lines[0..4].join
+      2026-10-04 * "Plan"
+        source_desc: "PORTAL TELCEL CLARO MEXICO RFCRDI841003QJ4 /REFE580559D7FA1"
+        Liabilities:Amex  -499.00 MXN
+        Expenses:Utilities:Phone  400.00 MXN
+        Expenses:Home:Supplies  99.00 MXN
+    BEAN
+    assert_equal ['Revisión AMEX 2610'], @repo.messages
+    follow_redirect!
+    assert_includes last_response.body, '1 clasificada, 1 dividida'
+  end
+
+  # A part with no Cuenta on the row: the part is classified, and the rest waits in Revisar.
+  def test_a_part_alone_leaves_the_rest_of_the_row_to_review
+    save('1' => { account: '', parts: [{ account: 'Expenses:Home:Supplies', amount: '99.50' }] })
+
+    assert_equal ["  Expenses:FIXME  399.50 MXN\n", "  Expenses:Home:Supplies  99.50 MXN\n"],
+                 File.read(@path).lines[2..3]
+    follow_redirect!
+    body = last_response.body
+    assert_includes body, '1 dividida'
+    assert_equal %w[1 6 16 20], body.scan(/name="choice\[(\d+)\]\[account\]"/).flatten
+    # The row says what the split left, and the note of its parts starts from that amount.
+    assert_includes body, '<span class="status missing">sin clasificar</span><data class="debit" value="-399.5">'
+    assert_includes body, '<code>Expenses:Home:Supplies</code><data class="debit" value="-99.5">-99.50</data>'
+    assert_includes body, '<p class="rest note" data-whole="399.5" hidden>'
+    assert_includes body, '<p class="rest note" data-whole="205.5" hidden>'
+  end
+
+  def test_a_part_that_cannot_be_written_is_422_on_its_row_and_keeps_what_was_typed
+    save('1' => { account: 'Expenses:Utilities:Phone',
+                  parts: [{ account: 'Expenses:Home:Supplies', amount: '499' }] })
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, '<span class="status failed">El monto de la parte debe ser mayor que cero ' \
+                                        'y menor que 499.00 MXN</span>'
+    assert_includes last_response.body, 'name="choice[1][parts][][account]" value="Expenses:Home:Supplies"'
+    assert_includes last_response.body, 'name="choice[1][parts][][amount]" value="499"'
+    assert_equal STATEMENT, File.read(@path)
+
+    save('1' => { account: 'Expenses:Utilities:Phone', parts: [{ account: '', amount: '10' }] })
+
+    assert_includes last_response.body, 'Falta la cuenta de la parte'
+    assert_equal STATEMENT, File.read(@path)
+  end
+
+  def test_a_part_on_a_missing_account_offers_to_open_it_and_the_click_opens_it
+    choice = { '1' => { account: 'Expenses:Utilities:Phone',
+                        parts: [{ account: 'Assets:Por-cobrar:Ana', amount: '99' }] } }
+    save(choice)
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'No existe la cuenta Assets:Por-cobrar:Ana'
+    assert_includes last_response.body, 'name="open" value="Assets:Por-cobrar:Ana"'
+
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Assets:Por-cobrar:Ana',
+                                       choice: choice
+
+    assert_equal 303, last_response.status
+    assert_includes main, "2026-10-01 open Assets:Por-cobrar:Ana\n"
+    assert_includes File.read(@path), "  Assets:Por-cobrar:Ana  99.00 MXN\n"
+  end
+
+  # A rule cannot hold a split, so the Regla box of a divided row counts for nothing.
+  def test_a_divided_row_makes_no_rule
+    save('15' => { account: 'Expenses:Travel:Flights', rule: '1', pattern: 'UNITED AIRLINES HOUSTON',
+                   parts: [{ account: 'Expenses:Home:Supplies', amount: '150' }] })
+
+    assert_equal 303, last_response.status
+    assert_equal RULES, File.read(@rules)
+    assert_includes File.read(@path), "  Expenses:Travel:Flights  3,000.00 MXN\n  Expenses:Home:Supplies  150.00 MXN\n"
+    assert_includes File.read(@path).lines[18..].join, 'Expenses:FIXME'
+  end
+
   def test_a_rule_pattern_must_start_the_description_and_be_new
     save('1' => { account: 'Expenses:Utilities:Phone', rule: '1', pattern: 'TELCEL' },
          '5' => { account: 'Expenses:Home:Supplies', rule: '1', pattern: 'AMAZON' })

@@ -1119,8 +1119,10 @@ class ReportsPageTest < Minitest::Test
       assert_includes last_response.content_type, 'application/json'
       fields = { 'flag' => '*', 'payee' => 'AMAZON', 'narration' => 'compra', 'description' => ['compra'],
                  'source_desc' => false,
-                 'postings' => [{ 'index' => 1, 'account' => 'Liabilities:AMEX', 'rest' => '-150.00 MXN' },
-                                { 'index' => 2, 'account' => 'Expenses:Compras', 'rest' => '' }] }
+                 'postings' => [{ 'index' => 1, 'account' => 'Liabilities:AMEX', 'rest' => '-150.00 MXN',
+                                  'amount' => '-150.0', 'currency' => 'MXN' },
+                                { 'index' => 2, 'account' => 'Expenses:Compras', 'rest' => '',
+                                  'amount' => '150.0', 'currency' => 'MXN' }] }
       assert_equal({ 'first' => 1, 'last' => 3, 'text' => STATEMENT.lines[0..2].join, 'errors' => [],
                      'fields' => fields }, JSON.parse(last_response.body))
     end
@@ -1150,6 +1152,47 @@ class ReportsPageTest < Minitest::Test
       assert_equal ["2026-07-05 * \"Amazon\" \"Cables\"\n", "  source_desc: \"compra\"\n",
                     "  Liabilities:AMEX  -150.00 MXN\n", "  Expenses:Casa\n"], File.read(path).lines[0..3]
       assert_equal 'Edición AMEX 2607: 2026-07-05 AMAZON', @repo.messages.first.lines.first.chomp
+    end
+  end
+
+  # Campos's "Dividir": `split` has the parts of each posting, by its line.
+  def test_the_fields_can_divide_a_posting
+    with_statement do |path|
+      post '/edit', file: 'accounts/AMEX/AMEX 2607.beancount', line: 2, original: STATEMENT.lines[0..2].join,
+                    payee: 'AMAZON', narration: 'compra', account: { '2' => 'Expenses:Casa' },
+                    split: { '2' => [{ account: 'Assets:Por-cobrar:Ana', amount: '50' }] }
+
+      assert_equal 204, last_response.status
+      assert_equal ["  Liabilities:AMEX  -150.00 MXN\n", "  Expenses:Casa  100.00 MXN\n",
+                    "  Assets:Por-cobrar:Ana  50.00 MXN\n"], File.read(path).lines[1..3]
+      assert_equal 1, @repo.messages.size
+    end
+  end
+
+  def test_a_part_that_cannot_be_written_is_422_with_its_message_and_leaves_the_file
+    with_statement do |path|
+      post '/edit', file: 'accounts/AMEX/AMEX 2607.beancount', line: 2, original: STATEMENT.lines[0..2].join,
+                    payee: 'AMAZON', narration: 'compra',
+                    split: { '2' => [{ account: 'Expenses:Casa', amount: '150' }] }
+
+      assert_equal 422, last_response.status
+      assert_equal({ 'errors' => ['El monto de la parte debe ser mayor que cero y menor que 150.00 MXN'] },
+                   JSON.parse(last_response.body))
+      assert_equal STATEMENT, File.read(path)
+      assert_empty @repo.messages
+    end
+  end
+
+  # The amount of a statement row is its posting on the statement's account, as the PDF has it.
+  def test_the_posting_of_the_statements_own_account_cannot_be_divided
+    with_statement do |path|
+      File.write(File.join(File.dirname(path, 3), 'config', 'accounts.yaml'),
+                 "AMEX:\n  beancount_account: Liabilities:AMEX\n")
+      get '/edit', file: 'accounts/AMEX/AMEX 2607.beancount', line: 2
+
+      assert_equal [{ 'index' => 1, 'account' => 'Liabilities:AMEX', 'rest' => '-150.00 MXN' },
+                    { 'index' => 2, 'account' => 'Expenses:Compras', 'rest' => '', 'amount' => '150.0',
+                      'currency' => 'MXN' }], JSON.parse(last_response.body).dig('fields', 'postings')
     end
   end
 

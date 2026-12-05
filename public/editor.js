@@ -424,16 +424,56 @@ function fieldsForm(form) {
     errors.hidden = list.length === 0;
   }
 
-  // One posting: its account, with the list where it can be any open account, and the rest of
-  // its line (the amount, a cost, a price) as it is in the text.
-  function posting({ index, account, rest }, n) {
-    const line = element('div', { className: 'posting' });
-    const input = element('input', { name: `account[${index}]`, value: account, className: 'account', autocomplete: 'off', spellcheck: false });
+  // An account field. Once it is in its line, `suggest` gives it the list of the open accounts,
+  // which goes into that line.
+  function accountInput(name, value, label) {
+    const input = element('input', { name, value, className: 'account', autocomplete: 'off', spellcheck: false });
     input.setAttribute('autocapitalize', 'off');
-    input.setAttribute('aria-label', rest ? `Cuenta ${n + 1}, ${rest}` : `Cuenta ${n + 1}`);
-    line.append(input, element('data', { textContent: rest, className: rest.startsWith('-') ? 'debit' : 'credit' }));
-    const { handleKey } = accountAutocomplete(input, /^\s*$/);
-    input.addEventListener('keydown', handleKey);
+    input.setAttribute('aria-label', label);
+    return input;
+  }
+  const suggest = (input) => input.addEventListener('keydown', accountAutocomplete(input, /^\s*$/).handleKey);
+
+  const money = (value) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // One posting: its account, and the rest of its line (the amount, a cost, a price) as it is in
+  // the text. A posting with an `amount` can be divided: Dividir adds a part under it, an account
+  // and an amount, and the posting then shows what it keeps. The server does the real subtraction.
+  function posting({ index, account, rest, amount, currency }, n) {
+    const line = element('div', { className: 'posting' });
+    const data = element('data', { textContent: rest, className: (amount ?? rest).startsWith('-') ? 'debit' : 'credit' });
+    const input = accountInput(`account[${index}]`, account, rest ? `Cuenta ${n + 1}, ${rest}` : `Cuenta ${n + 1}`);
+    line.append(input, data);
+    suggest(input);
+    if (amount === undefined) return line;
+
+    const whole = Number(amount);
+    const parts = () => [...postings.querySelectorAll(`.part[data-of="${index}"]`)];
+    const showKept = () => {
+      const taken = parts().reduce((sum, part) => sum + (Number(part.querySelector('.amount').value.replace(/[, ]/g, '')) || 0), 0);
+      const kept = whole - Math.sign(whole) * taken;
+      data.textContent = parts().length ? `${money(kept)} ${currency}` : rest;
+    };
+    const divide = element('button', { type: 'button', textContent: 'Dividir' });
+    divide.addEventListener('click', () => {
+      const part = element('div', { className: 'posting part' });
+      part.dataset.of = index;
+      const to = accountInput(`split[${index}][][account]`, '', `Cuenta de una parte de la cuenta ${n + 1}`);
+      const value = element('input', { name: `split[${index}][][amount]`, className: 'amount', inputMode: 'decimal', autocomplete: 'off', placeholder: 'Monto' });
+      value.setAttribute('aria-label', `Monto de esa parte, en ${currency}`);
+      value.addEventListener('input', showKept);
+      const remove = element('button', { type: 'button', textContent: 'Quitar' });
+      remove.addEventListener('click', () => {
+        part.remove();
+        showKept();
+      });
+      part.append(to, value, remove);
+      suggest(to);
+      (parts().at(-1) ?? line).after(part);
+      showKept();
+      to.focus();
+    });
+    line.append(divide);
     return line;
   }
 

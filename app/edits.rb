@@ -10,13 +10,14 @@ module Frijolero
         LedgerEdit.new(file: params[:file], line: params[:line], checker: self.class.reports)
       end
 
-      # The text that a save writes: the Beancount tab's `content`, or Campos's fields on the original.
+      # The text that a save writes: the Beancount tab's `content`, or Campos's fields on the original,
+      # with the parts that "Dividir" takes out of a posting.
       def edited_text
         return params[:content] if params.key?('content')
 
-        accounts = params[:account].is_a?(Hash) ? params[:account] : {}
+        accounts, splits = params.values_at(:account, :split).map { |sent| sent.is_a?(Hash) ? sent : {} }
         TransactionFields.apply(params[:original], payee: params[:payee], narration: params[:narration],
-                                                   accounts: accounts)
+                                                   accounts: accounts, splits: splits)
       end
     end
 
@@ -52,9 +53,20 @@ module Frijolero
 
     helpers do
       # Campos of a transaction, its description cut where the statement page cuts it; nil off one.
-      def edit_fields(text)
+      # `statement` is LedgerEdit#statement.
+      def edit_fields(text, statement)
         fields = TransactionFields.of(text)
-        fields&.merge(description: split_description(fields[:description]))
+        fields&.merge(description: split_description(fields[:description]),
+                      postings: whole_source(fields[:postings], Config.accounts[statement&.first]))
+      end
+
+      # In a statement, the posting on the statement's own account cannot be divided: it is the
+      # amount of the row, as the PDF has it. So it loses the `amount` that offers "Dividir".
+      def whole_source(postings, config)
+        return postings unless config
+
+        source, = StatementRows.split(postings, [config['beancount_account'], *(config['accounts'] || {}).values])
+        postings.map { |posting| posting.equal?(source) ? posting.except(:amount, :currency) : posting }
       end
 
       # The main file and every file it includes outside accounts/, whose files the statement
@@ -72,8 +84,9 @@ module Frijolero
     # line: {first, last, text, errors, fields}, the errors that start inside it,
     # and Campos when the block is a transaction that the dialog can rewrite.
     get '/edit' do
-      block = ledger_edit.block
-      fields = edit_fields(block[:text]) if params[:line].to_i.positive?
+      edit = ledger_edit
+      block = edit.block
+      fields = edit_fields(block[:text], edit.statement) if params[:line].to_i.positive?
       content_type :json
       JSON.generate(block.merge(errors: errors_in(params[:file], block[:first], block[:last]), fields: fields).compact)
     rescue LedgerEdit::NotFound
@@ -100,6 +113,9 @@ module Frijolero
     rescue LedgerEdit::Invalid => e
       content_type :json
       halt 422, JSON.generate(errors: e.errors)
+    rescue Beancount::Transaction::SplitError => e
+      content_type :json
+      halt 422, JSON.generate(errors: [e.message])
     rescue Reports::Error => e
       halt 502, "No se pudo validar el ledger: #{e.message}"
     rescue LedgerRepo::Error => e

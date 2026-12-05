@@ -18,6 +18,8 @@ module Frijolero
       AMOUNT_RE = /\A\s*(-?[\d,]+(?:\.\d+)?)\s+([A-Z][A-Z0-9._-]*)/
       DEFAULT_INDENT = '  '
 
+      include Splitting
+
       attr_reader :block
 
       def initialize(block)

@@ -285,6 +285,84 @@ class BeancountTransactionTest < Minitest::Test
     assert_match(/\A2026-01-16 \* /, render(tx))
   end
 
+  SplitError = Frijolero::Beancount::Transaction::SplitError
+
+  # The posting that a statement leaves without an amount takes what the others leave out.
+  def test_split_takes_a_part_from_a_posting_without_an_amount_and_writes_both
+    transaction = undetailed
+    transaction.split(2, 'Assets:Por-cobrar:Sobrina', '330.5')
+
+    assert_equal <<~BEANCOUNT, render(transaction)
+      2026-01-16 * "HIPER LUMEN DEL VALLE | Tarjeta adicional ****8549"
+        Liabilities:BBVA  -800.00 MXN
+        Expenses:FIXME  469.50 MXN
+        Assets:Por-cobrar:Sobrina  330.50 MXN
+
+    BEANCOUNT
+    assert_equal(%w[Liabilities:BBVA Expenses:FIXME Assets:Por-cobrar:Sobrina],
+                 transaction.postings.map { |p| p[:account] })
+  end
+
+  def test_split_keeps_the_sign_of_the_posting_and_groups_thousands
+    transaction = transaction_for(<<~BEANCOUNT)
+      2026-01-30 * "NOMINA"
+        Assets:BBVA  50,000.00 MXN
+        Income:Salary  -50,000.00 MXN
+    BEANCOUNT
+    transaction.split(2, 'Assets:Por-cobrar:Trabajo', '3,000')
+    transaction.split(2, 'Income:Bonus', BigDecimal('1500'))
+
+    assert_equal <<~BEANCOUNT, render(transaction)
+      2026-01-30 * "NOMINA"
+        Assets:BBVA  50,000.00 MXN
+        Income:Salary  -45,500.00 MXN
+        Income:Bonus  -1,500.00 MXN
+        Assets:Por-cobrar:Trabajo  -3,000.00 MXN
+    BEANCOUNT
+  end
+
+  def test_split_refuses_an_amount_that_is_not_inside_the_posting
+    ['0', '-5', '800', '800.01', 'abc', ''].each do |amount|
+      transaction = undetailed
+      before = render(transaction)
+
+      error = assert_raises(SplitError) { transaction.split(2, 'Expenses:Casa', amount) }
+      assert_equal before, render(transaction)
+      assert_match(/monto/i, error.message)
+    end
+    assert_equal 'El monto de la parte debe ser mayor que cero y menor que 800.00 MXN',
+                 assert_raises(SplitError) { undetailed.split(2, 'Expenses:Casa', '800') }.message
+  end
+
+  def test_split_refuses_a_part_without_an_account_or_with_a_name_that_is_not_one
+    ['', 'casa', "Expenses:Casa\n  Assets:Otra"].each do |account|
+      assert_equal 'Falta la cuenta de la parte',
+                   assert_raises(SplitError) { undetailed.split(2, account, '10') }.message
+    end
+  end
+
+  # A cost, a price or a comment is more than an amount: that split is a hand edit.
+  def test_split_refuses_a_posting_that_is_more_than_an_amount
+    transaction = transaction_for(<<~BEANCOUNT)
+      2026-01-30 * "COMPRA"
+        Assets:Broker:Cash  -1,000.00 USD @ 17.50 MXN
+        Assets:Broker:VOO  2 VOO {500.00 USD}
+        Expenses:Fees  5.00 USD ; comisión
+        Expenses:FIXME
+    BEANCOUNT
+
+    [1, 2, 3, 4, 9].each do |index|
+      assert_nil transaction.divisible(index)
+      assert_equal 'Esta partida no se puede dividir',
+                   assert_raises(SplitError) { transaction.split(index, 'Expenses:Casa', '1') }.message
+    end
+  end
+
+  def test_divisible_is_the_amount_of_the_posting_written_or_left_out
+    assert_equal [BigDecimal('-800'), 'MXN'], undetailed.divisible(1)
+    assert_equal [BigDecimal('800'), 'MXN'], undetailed.divisible(2)
+  end
+
   private
 
   def convert_json(transaction)

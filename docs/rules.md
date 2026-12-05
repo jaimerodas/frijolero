@@ -154,6 +154,41 @@ y conserva lo que escribiste. Si el estado de cuenta cambió mientras lo
 revisabas, por una corrida o un pull, la app no guarda nada y muestra los
 movimientos otra vez, como una página nueva.
 
+### Dividir un movimiento
+
+Un cargo puede ser de dos cuentas: una compra en la farmacia donde una parte es
+para otra persona, o un pago de un crédito que es parte interés y parte
+capital. "Dividir" saca una parte del movimiento.
+
+1. En la fila del movimiento, presiona "Dividir". Abajo aparece una línea.
+2. Escribe la cuenta y el monto de la parte. El monto es un número positivo,
+   menor que el del movimiento.
+3. Escribe en Cuenta la cuenta del resto. Bajo las partes, la app muestra con
+   cuánto se queda.
+4. Para una tercera parte, presiona "Dividir" otra vez. "Quitar" borra una
+   línea antes de guardar.
+5. Presiona "Guardar".
+
+La app escribe una partida por cada parte, con su monto:
+
+```beancount
+2026-11-14 * "FARMACIA"
+  Liabilities:Tarjeta          -850.00 MXN
+  Expenses:Salud                520.00 MXN
+  Assets:Por-cobrar:Alguien     330.00 MXN
+```
+
+- Si dejas Cuenta vacía, la parte se guarda y el resto queda sin clasificar.
+- Un movimiento dividido no puede hacer una regla, así que "Regla" no aparece
+  en su fila.
+- En "Ver", un movimiento dividido muestra cada cuenta con su monto.
+- El formulario de una transacción (la pestaña Campos) también tiene "Dividir",
+  en cada partida que tiene solo una cuenta y un monto. Ahí puedes dividir un
+  movimiento que una regla ya clasificó.
+- Para deshacer una división, edita el texto en la pestaña Beancount.
+- "Sobrescribir" un estado de cuenta pierde las divisiones, como cualquier
+  otra edición.
+
 ### Una cuenta que no existe
 
 Si escribes una cuenta que el ledger no tiene, la fila dice "No existe la

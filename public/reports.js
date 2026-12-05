@@ -36,11 +36,38 @@ document.querySelector('form.review')?.addEventListener('keydown', (event) => {
   event.preventDefault();
   event.currentTarget.requestSubmit(event.currentTarget.querySelector('button.primary'));
 });
-// Revisar: a suggested account goes into the Cuenta of its row.
+// Revisar: what the Cuenta of a row keeps after its parts, while it has one. The server does the
+// real subtraction: this one is for the person to check the amounts before the save.
+function showRest(row) {
+  const rest = row.querySelector('.rest');
+  const amounts = [...row.querySelectorAll('.part .amount')];
+  const taken = amounts.reduce((sum, input) => sum + (Number(input.value.replace(/[, ]/g, '')) || 0), 0);
+  rest.hidden = amounts.length === 0;
+  rest.querySelector('data').textContent = (Number(rest.dataset.whole) - taken)
+    .toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+// Revisar: a suggested account goes into the Cuenta of its row. Dividir adds a part under the
+// fields of its row, from the row's <template>, and Quitar takes that part away.
 document.querySelector('form.review')?.addEventListener('click', (event) => {
+  const row = event.target.closest('li');
   const guess = event.target.closest('button.guess');
-  if (guess) guess.closest('li').querySelector('input.account').value = guess.dataset.account;
+  if (guess) row.querySelector('input.account').value = guess.dataset.account;
+  if (event.target.closest('button.divide')) {
+    row.querySelector('.parts').append(row.querySelector('template').content.cloneNode(true));
+    row.querySelector('.part:last-child input').focus();
+    showRest(row);
+  }
+  const part = event.target.closest('button.undivide')?.closest('.part');
+  if (part) {
+    part.remove();
+    showRest(row);
+  }
 });
+document.querySelector('form.review')?.addEventListener('input', (event) => {
+  if (event.target.matches('.part .amount')) showRest(event.target.closest('li'));
+});
+// A save that the server refused comes back with its parts.
+document.querySelectorAll('form.review li:has(.part)').forEach(showRest);
 // The Bandeja's sheets: a button with data-sheet opens its dialog, and Cancelar (data-close) closes it.
 // On the document, because poll.js replaces the list. Descartar (data-confirm) shows the button after
 // it, which discards. Closing resets the fields, as Cancelar promises, and asks again next time.

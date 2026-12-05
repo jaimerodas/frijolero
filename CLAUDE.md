@@ -345,6 +345,7 @@ The page reads the `.beancount` file, not the JSON. The JSON is fixed at job tim
 - Revisar shows only while a row has exactly one `Expenses:FIXME`, the rows that Revisar can take. A split with several FIXME postings is a hand edit, in Editar.
 - Editar opens the editor at once. Its Cancelar and a save go back to Ver. The month and the arrows keep the person in Editar, and they leave an unsaved edit without a warning.
 - The count and the sum of the cargos and the abonos, per currency, are one line under the last movement.
+- A row with a split shows each account with what it takes of the row's amount, in the sign of the row, so the parts add up to it (`StatementRows.shares`).
 - The date of a movement opens the edit dialog on that transaction (see Editors). So a person can classify one movement without a rule.
 - `beancount_html` colors the text with one regex over the escaped text. A line that matches nothing stays plain, so a hand edit never breaks the page. There is no highlighting library.
 
@@ -366,6 +367,7 @@ Revisar is a mode. The month is plain text, with no menu and no arrows, so nothi
 - The account field is an `<input>` with a native `<datalist>`. The editors need a script because a textarea cannot use one. The payee field has a `<datalist>` of the ledger's payees, the same list as the edit dialog.
 - Enter in a field does nothing: the first submit button of the form is hidden and disabled. ⌘↩ (Ctrl+↩ off a Mac) saves through Guardar (`reports.js`). Guardar stays at the bottom of the window. Under 40rem the bar drops the ⌘↩ hint, because a phone has no ⌘↩.
 - On a touch screen, the fields, Regla and the guesses are 44 px tall, and Cuenta is 16 px. Under 16 px, iOS Safari zooms the page when a field gets the focus.
+- "Dividir" on a row adds a part, an account and an amount, under its fields (see Splits). Cuenta keeps the rest, and a note under the parts shows that rest while the person types. A part with an empty Cuenta is saved too: the rest stays unclassified, and the row comes back with what each account has.
 - After a save, the page goes back to Revisar with the rows left, or to the movements when no row is left.
 
 #### Guesses (`lib/suggestions.rb`, `app/suggest.rb`, `prompts/suggest/`)
@@ -416,6 +418,7 @@ The dialog has two tabs. It opens on Campos: Payee, Narración, and the account 
 - `GET /edit` gives `fields` when `TransactionFields.of` can read the block. Else (a `balance`, an `event`, a header with three strings) the dialog shows the text alone, with no tabs.
 - Campos posts to the same `POST /edit`, with no `content`. `TransactionFields.apply` writes the fields into `original` with `Transaction#apply`. So a new narration keeps the first one in `source_desc`, as the rules do. A field as it was changes nothing. An empty account keeps the account. An empty payee removes the payee (`Header.render`).
 - The save, the check, the 409 and the commit message are the ones of the text.
+- A posting that can be divided has "Dividir", which adds a part under it (see Splits). The posting then shows what it keeps.
 - A switch of tab fills the tab again from the server's block. So the tab that the person leaves loses its changes.
 - The focus goes to the `Expenses:FIXME` account, or else to the last posting, with its text selected. Enter saves. In an account field with the list open, Enter picks the suggestion.
 - The account fields use the editors' list, not a `<datalist>`, for its matching by segment (`ex:co:ca`). The list opens under the field, as wide as the field, and above it when the dialog has no room below.
@@ -439,6 +442,22 @@ The save (`POST /edit`):
 rledger prints real paths. `Reports.ledger_file` makes them relative to the real path of `LEDGER_DIR`, because `bin/dev` gets to the ledger through a symlink.
 
 The account autocomplete lists `LedgerAccounts.active`: the `open` lines minus the `close` lines, in every file that rledger reads (`LedgerFiles.all`). A name that only a rule uses, or a closed account, fails the check. The list opens only where an account goes (`BEANCOUNT_SPOT`, `RULES_SPOT` and `ACCOUNTS_SPOT` in `editor.js`). It is a script because a textarea cannot use a `<datalist>`.
+
+#### Splits (issue #17, December 2026)
+
+"Dividir" takes a part out of one posting: an account and an amount. The posting keeps the rest, so the transaction balances and the person does no arithmetic. It is in Campos and in Revisar, on one writer, `Beancount::Splitting#split`. Before, a split was a hand edit of the text. The user's ledger had 35 of them in one account: salary rows with a receivable, and loan payments with interest. A rule cannot make them, because the amounts change each time.
+
+- The person types the amount as a positive number. The part takes the sign and the currency of its posting. The amount must be more than zero and less than the posting, else the save is refused with the message of `SplitError`.
+- A statement writes the classification posting with no amount (`Expenses:FIXME` alone). `divisible` gives such a posting the amount that it leaves out: the opposite of the others, when each of them is an account and an amount and all are in one currency. The split then writes both amounts.
+- A posting with a cost, a price or a comment cannot be divided. Campos offers no "Dividir" there, and that split stays a hand edit.
+- In a statement, the posting on the statement's own account cannot be divided (`whole_source` in `app/edits.rb`). It is the amount of the row, as the PDF has it, and a part of it on another account would break the balance of the account.
+- Campos sends `split[<line>][][account|amount]`, and Revisar `choice[<line>][parts][][account|amount]`. A line with both fields empty is ignored. The parts go under their posting in the order of the form.
+- In Revisar, the parts come out of the `Expenses:FIXME` posting. `ReviewRow#split_problem` tries them on a copy of the transaction, so a bad part is an error on its row, and nothing is written.
+- A rule cannot hold a split. So a row with a part has no Regla, and the server ignores its box.
+- The button of "A missing account" works on the account of a part.
+- Nothing undoes a saved split but the Beancount tab. A "Quitar" must know which posting takes the amount back, and from the journal the dialog does not know which posting is the bank's side. The user decides after some weeks of use (December 2026).
+- Sobrescribir loses a split, as it loses every edit.
+- The amounts that the pages show while the person types (`showRest` in `reports.js`, `showKept` in `editor.js`) are for the person. The server does the real subtraction, with `BigDecimal`.
 
 #### A missing account (issue #16, December 2026)
 

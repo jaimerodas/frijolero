@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'yaml'
+require_relative 'review_row'
 
 module Frijolero
   # Revisar's save, on the parsed blocks of one statement: the account, payee and narration that the
@@ -10,11 +11,6 @@ module Frijolero
     FIXME = BeancountDetailer::FIXME
     FIELDS = %w[account payee narration pattern].freeze
     RULE_FIELDS = %w[payee narration account].freeze
-    # One row of the form: its line, its transaction, and its fields, each on one line as a
-    # Beancount string must be. The pattern counts only with its Regla box.
-    Row = Data.define(:line, :transaction, :choice) do
-      def pattern = choice['pattern']
-    end
     # Where the pattern of a new rule ends: at the RFC, the /REF of the charge, or the amount in
     # dollars, because the next charge of the same merchant has another reference and amount.
     PATTERN_END = %r{\s*(?:RFC ?[A-ZÑ&]{3,4}\d{6}|/REF|\(?D[óo]lar U\.S\.A\.|;\s).*\z}
@@ -66,12 +62,14 @@ module Frijolero
       @added = {}
     end
 
-    # `values` is the form: { line => { 'account', 'payee', 'narration', 'rule', 'pattern' } }.
+    # `values` is the form: { line => { 'account', 'payee', 'narration', 'rule', 'pattern', 'parts' } },
+    # where 'parts' is [{ 'account', 'amount' }], what "Dividir" takes out of the row.
     def apply(values)
       chosen = choose(values)
-      chosen.each { |tx, changes| tx.apply(**changes, posting_index: tx.postings_to(FIXME).first[:index]) }
+      chosen.each(&:write)
+      @divided = chosen.count { |row| row.parts.any? }
       @added.each { |pattern, fields| @rules = RulesText.with_rule(@rules, pattern, fields).first }
-      detail_the_rest(chosen.keys)
+      detail_the_rest(chosen.map(&:transaction))
       self
     end
 
@@ -79,7 +77,10 @@ module Frijolero
     def remaining = self.class.unclassified(@blocks).size
     def classified = @open.size - remaining
 
-    def counts = { classified: classified, rules: @added.size, remaining: remaining, opened: opened&.first }
+    def counts
+      { classified: classified, rules: @added.size, divided: @divided, remaining: remaining, opened: opened&.first }
+    end
+
     def changed?(original) = text != original || !@added.empty?
 
     private
@@ -89,43 +90,34 @@ module Frijolero
       return unless transaction && fields.is_a?(Hash)
 
       choice = FIELDS.to_h { |name| [name, self.class.collapse(fields[name])] }
-      choice['pattern'] = '' unless fields['rule']
-      Row.new(line.to_s, transaction, choice)
+      parts = TransactionFields.parts(fields['parts'])
+      choice['pattern'] = '' unless fields['rule'] && parts.empty?
+      ReviewRow.new(line.to_s, transaction, choice, parts)
     end
 
-    # { transaction => what it changes }, and the rules to add in @added; Invalid when a row cannot be saved.
+    # The rows that change, and the rules to add in @added; Invalid when a row cannot be saved.
     def choose(values)
       rows = values.filter_map { |line, fields| row(line, fields) }
       check(rows)
       note_opened(rows)
       rows.each { |row| remember(row) }
-      rows.to_h { |row| [row.transaction, changes(row)] }.reject { |_, changes| changes.empty? }
+      rows.select(&:changed?)
     end
 
     def check(rows)
       errors = rows.to_h { |row| [row.line, problem(row)] }.compact
       return if errors.empty?
 
-      raise Invalid.new(errors, rows.to_h { |row| [row.line, row.choice['account']] }
-                                    .select { |_, account| openable?(account) })
+      raise Invalid.new(errors, rows.to_h { |row| [row.line, row.accounts.find { |account| openable?(account) }] }
+                                    .compact)
     end
 
     def openable?(account) = LedgerAccounts.openable?(account, @accounts, @closed)
 
     # The account to open, when a row uses it, from the date of the first such row.
     def note_opened(rows)
-      first = rows.select { |row| row.choice['account'] == @opening }.map { |row| row.transaction.block[:date] }.min
+      first = rows.select { |row| row.accounts.include?(@opening) }.map { |row| row.transaction.block[:date] }.min
       @opened = [@opening, Date.iso8601(first)] if @opening && first
-    end
-
-    # The account, and the payee and narration where they differ from what the row shows: the
-    # narration shows only after a rule or a person replaced the description. An empty field keeps.
-    def changes(row)
-      transaction = row.transaction
-      shown = { 'payee' => transaction.payee.to_s,
-                'narration' => transaction.metadata.key?('source_desc') ? transaction.narration.to_s : '' }
-      row.choice.slice('account', 'payee', 'narration').reject { |name, value| value.empty? || value == shown[name] }
-         .transform_keys(&:to_sym)
     end
 
     # The first row with a pattern gives its rule; another row with the same pattern only gets classified.
@@ -136,11 +128,15 @@ module Frijolero
     end
 
     def problem(row)
-      account = row.choice['account']
-      return LedgerAccounts.closed_on(account, @closed[account]) if @closed.key?(account)
-      return LedgerAccounts.missing(account) unless account.empty? || @accounts.include?(account)
+      account_problem(row) || row.split_problem || (pattern_problem(row) unless row.pattern.empty?)
+    end
 
-      pattern_problem(row) unless row.pattern.empty?
+    def account_problem(row)
+      row.accounts.each do |account|
+        return LedgerAccounts.closed_on(account, @closed[account]) if @closed.key?(account)
+        return LedgerAccounts.missing(account) unless account.empty? || @accounts.include?(account)
+      end
+      nil
     end
 
     def pattern_problem(row)

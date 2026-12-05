@@ -1,0 +1,6 @@
+<%# One part that "Dividir" takes out of a row of Revisar: an account and an amount. reports.js copies it from the <template> of the row. %>
+<div class="fields part">
+  <input name="choice[<%= line %>][parts][][account]" value="<%= h(account) %>" class="account" list="review-accounts" placeholder="Cuenta de la parte" aria-label="Cuenta de una parte de <%= h(merchant) %>" autocomplete="off" spellcheck="false">
+  <input name="choice[<%= line %>][parts][][amount]" value="<%= h(amount) %>" class="amount" inputmode="decimal" placeholder="Monto" aria-label="Monto de esa parte de <%= h(merchant) %>" autocomplete="off">
+  <button type="button" class="undivide">Quitar</button>
+</div>

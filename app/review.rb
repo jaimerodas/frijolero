@@ -5,6 +5,9 @@ module Frijolero
   # rules that the person asked for, runs the account's rules on the rows left (StatementReview),
   # checks the ledger once, and commits and pushes once. Reopens App to keep app.rb a table of contents.
   class App
+    # What a save did, for its notice: the query parameter of each count, and its noun.
+    REVIEW_DONE = { classified: %w[clasificada clasificadas], new_rules: ['regla nueva', 'reglas nuevas'],
+                    divided: %w[dividida divididas] }.freeze
     STALE_REVIEW = 'El estado de cuenta cambió mientras lo revisabas (una corrida o un pull). ' \
                    'Esto es lo que tiene ahora: elige otra vez.'
 
@@ -90,7 +93,8 @@ module Frijolero
     helpers do
       def review_redirect(account, period, done)
         query = { classified: done[:classified], new_rules: (done[:rules] if done[:rules].positive?),
-                  opened: done[:opened], push: done[:push] }.compact
+                  divided: (done[:divided] if done[:divided].to_i.positive?), opened: done[:opened],
+                  push: done[:push] }.compact
         "/accounts/#{Rack::Utils.escape_path(account)}/#{period}#{'/review' if done[:remaining].positive?}?" \
           "#{Rack::Utils.build_query(query)}"
       end
@@ -101,9 +105,8 @@ module Frijolero
       end
 
       def review_done
-        [count_of(params[:classified].to_i, 'clasificada', 'clasificadas'),
-         count_of(params[:new_rules].to_i, 'regla nueva', 'reglas nuevas'),
-         ("cuenta nueva #{params[:opened]}" if params[:opened])].compact
+        REVIEW_DONE.filter_map { |name, (one, many)| count_of(params[name].to_i, one, many) } +
+          [("cuenta nueva #{params[:opened]}" if params[:opened])].compact
       end
 
       def count_of(count, one, many) = ("#{count} #{count == 1 ? one : many}" if count.positive?)
