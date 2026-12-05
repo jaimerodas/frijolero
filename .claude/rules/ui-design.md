@@ -1,67 +1,33 @@
-# UI Design Rules
+---
+paths:
+  - "app/views/**"
+  - "public/style.css"
+  - "public/poll.js"
+---
 
-Visual quality standards for this project. The UI design reviewer reads
-this file and uses it to evaluate screenshots and code changes.
+# Design rules (`public/style.css`)
 
-## Design System
+The palette is Talavera, the cobalt and yolk yellow of Puebla tiles. It replaced a NASA-manual palette in November 2026:
 
-<!-- Describe your project's design system, tokens, component library -->
-<!-- Example:
-- Color palette: blue-500 primary, gray-100 background
-- Typography: SF Pro (iOS), Inter (web), 16px base
-- Spacing: 4px grid system
-- Component library: SwiftUI native / Tailwind / Material / custom
--->
+- White ground (a deep cobalt-black in dark mode), cobalt-leaning ink, thin rules.
+- A cobalt band for the header, with the wordmark in yellow. The current section is underlined in yellow. On the login page, the wordmark is a cobalt block as wide as the form under it (`cqi` units), with no tagline.
+- Cobalt (`--accent`) for links and for everything that answers the pointer: chart hover, the selected suggestion, the caret's line. Text that is not a link is never cobalt, so an account name on a statement is muted.
+- Yellow (`--key`) for the wordmark and the primary button, with ink on the button. A page has one yellow button, its main action. So "Subir estado de cuenta" is yellow only on Recientes, and Editar hides Revisar, because the editor has its own Guardar. Yellow never sits on white as text or as a thin mark: it is 1.5:1. A count on a yellow button is in an ink disc (`.tally`), because red on yellow is 3:1.
+- An account page is one level under Cuentas. Its first row is "‹ Cuentas" with the account's tabs at the right (Estados, Configuración, Reglas), in place of the row of sections and the upload button. Under it, the title row sits between two rules, 1rem above and below. On a statement, the title is the account and the month: the month is the period menu, with a chevron drawn by two borders and the ‹ › arrows after it.
+- A segmented control (`.toggle`) shows the views of one thing. The current view has the gutter's tint (`--gutter-alt`), not a solid block, so the yellow button stays the loudest thing on the page.
+- The alert red (`--alert`) only on things that need action: the marks (■, ▲, a band, the error disc) and the words of a missing or failed status. On the cobalt band, the error disc has a white ring, because red on cobalt is 2.1:1.
+- IBM Plex Sans for text, at 400, 500, 600 and 700. IBM Plex Mono for Beancount, dates and amounts.
+- One set of tokens with `light-dark()` for both color schemes. Each text pair is at least 4.5:1 in both, and the comments in `:root` give the ratios. The tints are set by eye for each scheme, because a percentage mix disappears on a dark ground.
 
-## Screenshot Capture
+A status is a glyph and a word (`.status.<name>`): ● received or ok, ○ pending or queued, ◐ running, ▲ missing or to do (por confirmar, por revisar), ■ failed. Color is never the only signal. An empty page says what to do next.
 
-<!-- Optional: provide hints for how the reviewer should capture the UI. -->
-<!-- The reviewer will auto-detect your project type, but explicit commands -->
-<!-- here take priority. Examples: -->
+While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a comet laps its edge, and the word shimmers. It copies the Orbit loader of beautifului.dev (asked in November 2026). It is CSS only, and with reduced motion the ◐ stays. Each new running status needs `orbit(status)` first inside its element. Motion that outlives its job would lie, so a page with a running status follows it every 3 s (Recientes, the Bitácora, the job page, the Bandeja). `head(refresh: 3)` writes `<meta name="poll">` and loads `public/poll.js`:
 
-<!-- iOS Simulator:
-```bash
-xcrun simctl io booted screenshot /tmp/prove_it_screenshot.png
-xcrun simctl io booted recordVideo /tmp/prove_it_recording.mov
-```
--->
+- The page fetches itself and swaps each child of `<main>` (and the error badge) whose HTML changed. So nothing flashes, the scroll stays, a comet keeps its lap until its own part changes, and the job log grows in place. Until November 2026 it was a meta refresh, which reloaded the whole page.
+- It stops when the fresh page has no marker, and after the person types or submits, so it never wipes an edit. A hidden tab sends no request.
+- While a dialog is open (a sheet of the Bandeja), it sends no request and swaps nothing. It goes on when the dialog closes. Typing in a dialog does not stop it, because the close resets the fields of the dialog.
+- A redirect (the session ended) or an error status reloads the page. A failed request tries again on the next tick, so a deploy does not end it.
+- The polled pages are GET routes only, because the script fetches `location.href`. A refused action (a 422 page that answers a POST, as in the Bandeja) does not poll, so it shows a running status as a still ◐, with no orbit.
+- Revisar does not follow "Sugiriendo cuentas": the corrida page leads to Revisar when the guesses are in, and the page then opens whole.
 
-<!-- Web (Playwright):
-```bash
-npx playwright screenshot --url http://localhost:3000 /tmp/prove_it_screenshot.png
-```
--->
-
-## Navigation
-
-<!-- Optional: map file patterns to app routes or screens so the reviewer -->
-<!-- knows where to navigate when those files change. -->
-<!-- Example:
-- src/views/Settings.* → /settings
-- Sources/App/Profile/** → Profile tab
--->
-
-## Visual Standards
-
-- Minimum touch target: 44x44pt (iOS) / 48x48dp (Android)
-- Minimum contrast ratio: 4.5:1 (WCAG AA)
-- Use design tokens for spacing, color, and typography — no magic numbers
-- Consistent alignment and visual rhythm across related screens
-
-## Accessibility Requirements
-
-- All images and icons must have accessibility labels or alt text
-- Interactive elements must have accessibility hints where purpose is non-obvious
-- Support Dynamic Type / font scaling
-- Color must not be the sole means of conveying information
-
-## Exceptions / Intentional Violations
-
-<!-- List items the reviewer has flagged that are intentional design choices. -->
-<!-- The reviewer will not re-flag items listed here. -->
-<!-- Example:
-- Splash screen uses 36pt non-standard font (brand requirement)
-- Settings toggle has 40x40pt touch target (platform constraint)
--->
-
-<!-- TODO: Customize these rules for your project -->
+Under 40rem, each table becomes a list of blocks. The first cell becomes the heading, and each `td[data-label]` becomes a label and a value. An empty cell disappears. So write a cell that can be empty with no whitespace inside it.

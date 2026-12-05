@@ -20,6 +20,7 @@ The ledger is a separate git repo. The PDFs live in an S3-compatible bucket, or 
 - Escribe los mensajes de commit en español, simples y concisos.
 - Work on local `main`. The user pushes when they decide to. Do not open a pull request for each change.
 - Before you write code that runs git, read "Git subprocesses".
+- A change in behavior updates, in the same commit, the text that describes it: this file, `.claude/rules/` and the docs in Spanish.
 
 ## Commands
 
@@ -48,7 +49,7 @@ lib/          the pipeline, with no Sinatra; lib/frijolero.rb requires the rest
 prompts/      one directory per prompt type: spec.json, instructions.txt, schema.json
 db/           the SQLite schema, one <n>_*.sql per version
 templates/    ledger/, the seed that bin/new-ledger copies
-bin/          dev, test, test_fast, new-ledger, demo-ledger, signin-link, backup, restore, backup-host
+bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host
 config/       deploy.yml, puma.rb
 test/         mirrors app/ and lib/; fixtures/ holds sample statements and prompts
 ```
@@ -179,32 +180,9 @@ In the bucket, which other apps share: `<pdf_prefix>/accounts/<Key>/<Key> YYMM.p
 - All pages of one account are under `/accounts/<Key>`. A statement has three views, each at its own URL: Ver at `/accounts/<Key>/<YYMM>` (the movements), Revisar at `…/review` and Editar at `…/beancount/edit` (the text in the editor). `…/beancount`, the read-only text until November 2026, redirects to Editar, so a bookmark still works. The route constraints in `app/statements.rb` keep `config` and `rules` out of the period segment.
 - With no account in `accounts.yaml`, a filter sends every `/upload` route to `/accounts/new`, and `/api/upload` answers 422. So no model call can happen before the first account exists.
 
-### Design rules (`public/style.css`)
+### Design rules
 
-The palette is Talavera, the cobalt and yolk yellow of Puebla tiles. It replaced a NASA-manual palette in November 2026:
-
-- White ground (a deep cobalt-black in dark mode), cobalt-leaning ink, thin rules.
-- A cobalt band for the header, with the wordmark in yellow. The current section is underlined in yellow. On the login page, the wordmark is a cobalt block as wide as the form under it (`cqi` units), with no tagline.
-- Cobalt (`--accent`) for links and for everything that answers the pointer: chart hover, the selected suggestion, the caret's line. Text that is not a link is never cobalt, so an account name on a statement is muted.
-- Yellow (`--key`) for the wordmark and the primary button, with ink on the button. A page has one yellow button, its main action. So "Subir estado de cuenta" is yellow only on Recientes, and Editar hides Revisar, because the editor has its own Guardar. Yellow never sits on white as text or as a thin mark: it is 1.5:1. A count on a yellow button is in an ink disc (`.tally`), because red on yellow is 3:1.
-- An account page is one level under Cuentas. Its first row is "‹ Cuentas" with the account's tabs at the right (Estados, Configuración, Reglas), in place of the row of sections and the upload button. Under it, the title row sits between two rules, 1rem above and below. On a statement, the title is the account and the month: the month is the period menu, with a chevron drawn by two borders and the ‹ › arrows after it.
-- A segmented control (`.toggle`) shows the views of one thing. The current view has the gutter's tint (`--gutter-alt`), not a solid block, so the yellow button stays the loudest thing on the page.
-- The alert red (`--alert`) only on things that need action: the marks (■, ▲, a band, the error disc) and the words of a missing or failed status. On the cobalt band, the error disc has a white ring, because red on cobalt is 2.1:1.
-- IBM Plex Sans for text, at 400, 500, 600 and 700. IBM Plex Mono for Beancount, dates and amounts.
-- One set of tokens with `light-dark()` for both color schemes. Each text pair is at least 4.5:1 in both, and the comments in `:root` give the ratios. The tints are set by eye for each scheme, because a percentage mix disappears on a dark ground.
-
-A status is a glyph and a word (`.status.<name>`): ● received or ok, ○ pending or queued, ◐ running, ▲ missing or to do (por confirmar, por revisar), ■ failed. Color is never the only signal. An empty page says what to do next.
-
-While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a comet laps its edge, and the word shimmers. It copies the Orbit loader of beautifului.dev (asked in November 2026). It is CSS only, and with reduced motion the ◐ stays. Each new running status needs `orbit(status)` first inside its element. Motion that outlives its job would lie, so a page with a running status follows it every 3 s (Recientes, the Bitácora, the job page, the Bandeja). `head(refresh: 3)` writes `<meta name="poll">` and loads `public/poll.js`:
-
-- The page fetches itself and swaps each child of `<main>` (and the error badge) whose HTML changed. So nothing flashes, the scroll stays, a comet keeps its lap until its own part changes, and the job log grows in place. Until November 2026 it was a meta refresh, which reloaded the whole page.
-- It stops when the fresh page has no marker, and after the person types or submits, so it never wipes an edit. A hidden tab sends no request.
-- While a dialog is open (a sheet of the Bandeja), it sends no request and swaps nothing. It goes on when the dialog closes. Typing in a dialog does not stop it, because the close resets the fields of the dialog.
-- A redirect (the session ended) or an error status reloads the page. A failed request tries again on the next tick, so a deploy does not end it.
-- The polled pages are GET routes only, because the script fetches `location.href`. A refused action (a 422 page that answers a POST, as in the Bandeja) does not poll, so it shows a running status as a still ◐, with no orbit.
-- Revisar does not follow "Sugiriendo cuentas": the corrida page leads to Revisar when the guesses are in, and the page then opens whole.
-
-Under 40rem, each table becomes a list of blocks. The first cell becomes the heading, and each `td[data-label]` becomes a label and a value. An empty cell disappears. So write a cell that can be empty with no whitespace inside it.
+The palette, the statuses, the `orbit` loader, `poll.js` and the phone tables are in `.claude/rules/ui-design.md`. That file loads when a view, `public/style.css` or `public/poll.js` is read or edited. Read it before a design change.
 
 ### Dashboard (`app/dashboard.rb`)
 
@@ -630,7 +608,9 @@ If `kamal` or `ssh` fails with `promptError` or "communication with agent failed
 
 ## Tests
 
-- Minitest and rack-test: about 1160 tests in about 30 s. `test/` mirrors `app/` and `lib/`.
+- Minitest and rack-test: about 1300 tests in about 30 s. `test/` mirrors `app/` and `lib/`.
+- New behavior gets a test that fails without the change. A bug fix starts with a test that shows the bug.
+- A change is done when a test or an observed output shows it, with its error path. Say what was not checked.
 - `with_ledger_dir` makes a temporary ledger, in a fresh `DATA_DIR`, the current ledger of the test thread. A setup uses `enter_test_ledger` and `leave_test_ledger`. `with_db_ledger` also writes the owner and the ledger as rows.
 - No test writes into `prompts/`: `Config.prompts_dir` is the real folder. Use `test/fixtures/prompts`, or a copy of it in a temporary directory. Web tests call `App` directly, with fake collaborators. `test/app/app_test.rb` and `test/app/isolation_test.rb` load `config.ru`, for the auth and the ledger wiring. A web test gets a page as production serves it with `'SCRIPT_NAME' => LEDGER_ROOT` in the env, and `assert_ledger_links` fails on a link that leaves the ledger.
 - `test_helper.rb` sets `RACK_ENV=test` before it loads the app. Sinatra reads the environment when `sinatra/base` loads, and with any other value its host authorization answers 403.
