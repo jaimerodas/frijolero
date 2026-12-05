@@ -25,7 +25,7 @@ paths:
 
 - `Login` (`app/login.rb`) is the outer middleware, in front of the rest. So its pages have no current ledger, and they must not read one. It owns `/login`, `/login/<token>`, `/login/challenge`, `/login/passkey` and `/logout`. It sends each request without a valid session to `/login`.
   - A session is valid while its user is active and its `session_version` matches. Login puts the user in `env['frijolero.user']`.
-  - A request to `/api/` needs `Authorization: Bearer <token>` instead, with a token from `api_tokens` (`lib/api_tokens.rb`) whose ledger has an active owner, and gets a JSON 401 without it. The database keeps only the SHA-256 of a token, and the token names its ledger. The Shortcut's token was `API_TOKEN` until Stage 4; the migration of Stage 1 put it in the table.
+  - A request to `/api/` needs `Authorization: Bearer <token>` instead, with a token from `api_tokens` (`lib/api_tokens.rb`) whose ledger has an active owner, and gets a JSON 401 without it. The database keeps only the SHA-256 of a token, and the token names its ledger.
   - `App` and its tests never see auth.
 - Sign-in is by email link (`lib/signin.rb`) or by passkey. There are no passwords.
   - A link works once, for 15 minutes. The database keeps only the SHA-256 of its token.

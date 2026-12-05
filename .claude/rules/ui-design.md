@@ -7,7 +7,7 @@ paths:
 
 # Design rules (`public/style.css`)
 
-The palette is Talavera, the cobalt and yolk yellow of Puebla tiles. It replaced a NASA-manual palette in November 2026:
+The palette is Talavera, the cobalt and yolk yellow of Puebla tiles:
 
 - White ground (a deep cobalt-black in dark mode), cobalt-leaning ink, thin rules.
 - A cobalt band for the header, with the wordmark in yellow. The current section is underlined in yellow. On the login page, the wordmark is a cobalt block as wide as the form under it (`cqi` units), with no tagline.
@@ -23,7 +23,7 @@ A status is a glyph and a word (`.status.<name>`): ● received or ok, ○ pendi
 
 While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a comet laps its edge, and the word shimmers. It copies the Orbit loader of beautifului.dev (asked in November 2026). It is CSS only, and with reduced motion the ◐ stays. Each new running status needs `orbit(status)` first inside its element. Motion that outlives its job would lie, so a page with a running status follows it every 3 s (Recientes, the Bitácora, the job page, the Bandeja). `head(refresh: 3)` writes `<meta name="poll">` and loads `public/poll.js`:
 
-- The page fetches itself and swaps each child of `<main>` (and the error badge) whose HTML changed. So nothing flashes, the scroll stays, a comet keeps its lap until its own part changes, and the job log grows in place. Until November 2026 it was a meta refresh, which reloaded the whole page.
+- The page fetches itself and swaps each child of `<main>` (and the error badge) whose HTML changed. So nothing flashes, the scroll stays, a comet keeps its lap until its own part changes, and the job log grows in place.
 - It stops when the fresh page has no marker, and after the person types or submits, so it never wipes an edit. A hidden tab sends no request.
 - While a dialog is open (a sheet of the Bandeja), it sends no request and swaps nothing. It goes on when the dialog closes. Typing in a dialog does not stop it, because the close resets the fields of the dialog.
 - A redirect (the session ended) or an error status reloads the page. A failed request tries again on the next tick, so a deploy does not end it.

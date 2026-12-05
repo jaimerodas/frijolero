@@ -16,9 +16,9 @@ paths:
 
 ## Rules (`lib/detailer/`, `lib/beancount_detailer.rb`, `app/editors.rb`)
 
-`Detailer::Rules` is the pure matcher (see Data formats). Before it matches, it collapses the whitespace of the description, as the converter does when it writes the narration. So a rule matches the same text in the JSON, where the model can keep line breaks, and in the `.beancount` file.
+`Detailer::Rules` is the pure matcher. The format of a rules file is in `docs/rules.md`. Before it matches, it collapses the whitespace of the description, as the converter does when it writes the narration. So a rule matches the same text in the JSON, where the model can keep line breaks, and in the `.beancount` file.
 
-`Detailer` applies the rules to the JSON at job time. It keeps the other keys of the JSON, because `StatementBalance` reads `closing_balance` after it. Until November 2026 it wrote only `transactions`, so an account with a rules file got no balance line. `BeancountDetailer` applies them again to a `.beancount` file. It changes only transactions that still post to `Expenses:FIXME`, and it ignores transactions with the `!` flag. So it is idempotent, and hand edits are safe. `POST /accounts/<Key>/<YYMM>/detail` runs it and commits only when something changed.
+`Detailer` applies the rules to the JSON at job time. It keeps the other keys of the JSON, because `StatementBalance` reads `closing_balance` after it. `BeancountDetailer` applies them again to a `.beancount` file. It changes only transactions that still post to `Expenses:FIXME`, and it ignores transactions with the `!` flag. So it is idempotent, and hand edits are safe. `POST /accounts/<Key>/<YYMM>/detail` runs it and commits only when something changed.
 
 The rules editor:
 
@@ -38,28 +38,3 @@ Before, each side pointed at the other account, and the person deleted one copy 
 - A payment to an account with no statements (a loan) still points at that account. Both sides must be in one currency.
 - Inside a `Multi` statement, a rule that points at another account of the same statement stays as it is: `Multi#convert` drops the mirror row.
 - The user's ledger uses it from the November 2026 statements on. The older transfers keep the delete.
-
-## Data formats
-
-The transaction JSON of the Default pipeline. The other pipelines have their own schemas in `prompts/<type>/schema.json`:
-
-```json
-{ "transactions": [ { "date": "2024-01-15", "description": "AMAZON WEB SERVICES", "amount": -50.00,
-                      "currency": "MXN", "payee": "optional", "narration": "optional", "expense_account": "optional" } ] }
-```
-
-The rules YAML:
-
-```yaml
-start_with:                 # description starts with PATTERN
-  PATTERN: { payee: "Name", narration: "Text", account: "Expenses:Category" }
-  PATTERN2:                 # with a condition: exact amount
-    when: { amount: -149 }
-    payee: "Name"
-    account: "Expenses:Category"
-  PATTERN3:                 # list: first matching `when` wins; the entry without `when` is the fallback
-    - { when: { amount: -15000 }, payee: "Landlord", account: "Expenses:Rent" }
-    - { payee: "Transfer", account: "Expenses:Misc" }
-include:                    # description contains PATTERN; same entry shapes
-  PATTERN: { account: "Expenses:Food" }
-```

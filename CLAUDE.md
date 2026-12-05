@@ -105,7 +105,7 @@ On the volume (`DATA_DIR`, which is `/data` in production):
 - `ledgers/<id>/suggestions/<Key> YYMM.json`: Revisar's guesses for one statement (see Revisar). The backup leaves them out, because they are made again by one click.
 - `ledgers/<id>/pdfs/`: the PDFs, when no bucket is set.
 
-Before the database, the volume held one ledger: `ledger/`, with `jobs.jsonl`, `incoming/` and `pdfs/` next to it. At boot, `Migration` makes the admin from `ADMIN_EMAIL` when there is no admin. When there is no ledger, it also adopts that old ledger (`LEDGER_DIR`, by default `DATA_DIR/ledger`): one row, and each file moved by a rename. A second boot does nothing. The rehearsal on a copy of production, on 2026-10-23, moved the ledger, `jobs.jsonl` and `incoming/`, and every page served as before.
+Before the database, the volume held one ledger: `ledger/`, with `jobs.jsonl`, `incoming/` and `pdfs/` next to it. At boot, `Migration` makes the admin from `ADMIN_EMAIL` when there is no admin. When there is no ledger, it also adopts that old ledger (`LEDGER_DIR`, by default `DATA_DIR/ledger`): one row, and each file moved by a rename. A second boot does nothing.
 
 In the bucket, which other apps share: `<pdf_prefix>/accounts/<Key>/<Key> YYMM.pdf`. The adopted ledger has the prefix `frijolero`, the one that every key had before. A new ledger gets `frijolero/ledgers/<id>`. `Config.pdf_key` is the only formula for that key.
 
@@ -123,7 +123,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `statement.md` | Statement, Pipelines, Balances, Converters |
 | `cetes.md`, `alpaca.md` | CetesDirecto, Alpaca |
 | `revisar.md` | Statement page, Revisar, Guesses |
-| `rules-transfers.md` | Rules, Transfers, Data formats |
+| `rules-transfers.md` | Rules, Transfers |
 | `editors.md` | Editors, the edit dialog, Splits, "A missing account" |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |

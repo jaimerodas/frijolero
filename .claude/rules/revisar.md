@@ -25,10 +25,9 @@ paths:
 
 The page reads the `.beancount` file, not the JSON. The JSON is fixed at job time, but the rules, the edit dialog and hand edits change the file. `StatementRows` takes the amount from the source posting (on `beancount_account`, or on an account of a Multi). The other postings are the classification, and `Expenses:FIXME` means unclassified.
 
-- Ver, Revisar and Editar are three views, each at its own URL. The server renders only the current view. The title row holds everything else: the month, the yellow "Revisar" with the count of rows to review, and the toggle Ver | Editar | PDF ↗.
+- Ver, Revisar and Editar are three views, each at its own URL. The server renders only the current view.
 - Revisar shows only while a row has exactly one `Expenses:FIXME`, the rows that Revisar can take. A split with several FIXME postings is a hand edit, in Editar.
 - Editar opens the editor at once. Its Cancelar and a save go back to Ver. The month and the arrows keep the person in Editar, and they leave an unsaved edit without a warning.
-- The count and the sum of the cargos and the abonos, per currency, are one line under the last movement.
 - A row with a split shows each account with what it takes of the row's amount, in the sign of the row, so the parts add up to it (`StatementRows.shares`).
 - The date of a movement opens the edit dialog on that transaction (see Editors). So a person can classify one movement without a rule.
 - `beancount_html` colors the text with one regex over the escaped text. A line that matches nothing stays plain, so a hand edit never breaks the page. There is no highlighting library.

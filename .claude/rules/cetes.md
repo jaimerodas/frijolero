@@ -17,5 +17,5 @@ These behaviors are on purpose:
 - A BONDDIA sale (VTASI) books its difference with cost to `gains_account`. The income statement shows only realized income. A change in market value shows on the balance sheet, as "Ganancias no realizadas".
 - "Total de efectivo" and "Saldo final" can differ by one centavo, and the next statement starts from "Total de efectivo". A "Redondeo" entry closes the gap.
 - `validate!` repeats the reconciliation of the statement: each row has a known type, the movements take each security from its opening titles to its closing titles, and they take the cash from "Saldo inicial" to "Saldo final". A failure stops the job while the PDF is still there for a retry.
-- The converter writes the Cetes side of a transfer, and the BBVA statement has the other side. Both post to `Assets:Transfers`, so both stay. Before November 2026 the person deleted one, because both sides pointed at each other and the cash balance of that month failed.
+- The converter writes the Cetes side of a transfer, and the BBVA statement has the other side. Both post to `Assets:Transfers`, so both stay.
 - The first statement of an account needs an opening entry with the lots, because the opening table prints no cost. Until December 2025, "Precio ponderado" of a coupon bond included accrued interest. From January 2026, it is the purchase cost.
