@@ -200,7 +200,10 @@ cuenta y guarda todo el formulario, en un solo commit.
   anterior.
 - El `open` va en `account_opens.beancount` si el ledger lo tiene. Si no, va
   en el archivo principal.
-- Cada botón abre una sola cuenta, la que nombra su fila.
+- Cada botón abre una sola cuenta, la que nombra su fila. Con dos cuentas
+  nuevas, presiona el botón de cada una: después del primero, su fila dice
+  "se abre al guardar" y nada se guarda todavía. El segundo abre las dos y
+  guarda.
 - Una cuenta cerrada, o un nombre que Beancount no acepta (como
   `expenses:comida`), no tiene botón. Corrige la cuenta.
 

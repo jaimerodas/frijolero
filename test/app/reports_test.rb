@@ -1216,6 +1216,22 @@ class ReportsPageTest < Minitest::Test
     end
   end
 
+  # Two new accounts in one transaction: the dialog sends each one that the person approved.
+  def test_the_fields_can_open_two_accounts_in_one_save
+    with_statement do |path|
+      main = File.join(File.dirname(path, 3), 'main.beancount')
+      File.write(main, "2026-01-01 open Liabilities:AMEX\n")
+      post '/edit', file: 'accounts/AMEX/AMEX 2607.beancount', line: 2, original: STATEMENT.lines[0..2].join,
+                    payee: 'AMAZON', narration: 'compra', account: { '2' => 'Expenses:Nueva' },
+                    split: { '2' => [{ account: 'Assets:Por-cobrar:Ana', amount: '50' }] },
+                    open: ['Expenses:Nueva', 'Assets:Por-cobrar:Ana']
+
+      assert_equal 204, last_response.status
+      assert_equal "2026-01-01 open Liabilities:AMEX\n2026-07-01 open Expenses:Nueva\n" \
+                   "2026-07-01 open Assets:Por-cobrar:Ana\n", File.read(main)
+    end
+  end
+
   def test_an_open_that_fails_the_check_leaves_both_files
     with_statement do |path|
       main = File.join(File.dirname(path, 3), 'main.beancount')

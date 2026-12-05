@@ -218,7 +218,7 @@ class ReviewTest < Minitest::Test
 
     assert_equal 1, last_response.body.scan('Abrir la cuenta y guardar').size
     assert_includes last_response.body,
-                    '<button type="submit" name="open" value="Expenses:Telefono" data-busy="Abriendo…">'
+                    '<button type="submit" name="open[]" value="Expenses:Telefono" data-busy="Abriendo…">'
   end
 
   # One save: the `open` line on the first day of the month of the first row, the rows, one commit.
@@ -263,16 +263,32 @@ class ReviewTest < Minitest::Test
     assert_empty @repo.messages
   end
 
-  # The button opens the account that it names, and no other: a second missing account still refuses.
-  def test_abrir_opens_one_account_and_refuses_another_that_is_missing
+  # Two rows, each on a new account: the first click cannot save, because the other account is
+  # still missing. The page keeps that account as one to open, so the second click opens both.
+  def test_two_new_accounts_take_two_clicks_and_the_second_saves_both
+    choice = { '1' => { account: 'Expenses:Telefono' }, '5' => { account: 'Expenses:Otra' } }
     before = main
-    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Telefono',
-                                       choice: { '1' => { account: 'Expenses:Telefono' },
-                                                 '5' => { account: 'Expenses:Otra' } }
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: ['Expenses:Telefono'],
+                                       choice: choice
 
     assert_equal 422, last_response.status
-    assert_equal ['Expenses:Otra'], last_response.body.scan(/name="open" value="([^"]+)"/).flatten
+    body = last_response.body
+    assert_equal ['Expenses:Otra'], body.scan(/<button type="submit" name="open\[\]" value="([^"]+)"/).flatten
+    assert_includes body, '<input type="hidden" name="open[]" value="Expenses:Telefono">'
+    assert_includes body, '<span class="status pending">Expenses:Telefono se abre al guardar</span>'
+    assert_equal 1, body.scan('se abre al guardar').size
     assert_equal before, main
+
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT),
+                                       open: ['Expenses:Telefono', 'Expenses:Otra'], choice: choice
+
+    assert_equal 303, last_response.status
+    assert_equal "#{before}2026-10-01 open Expenses:Telefono\n2026-10-01 open Expenses:Otra\n", main
+    assert_includes File.read(@path), "  Expenses:Telefono\n"
+    assert_includes File.read(@path), "  Expenses:Otra\n"
+    assert_equal ['Revisión AMEX 2610'], @repo.messages
+    follow_redirect!
+    assert_includes last_response.body, '2 clasificadas, cuentas nuevas Expenses:Telefono, Expenses:Otra'
   end
 
   def test_abrir_does_nothing_for_an_account_that_no_row_uses_or_a_name_that_beancount_refuses
@@ -372,7 +388,7 @@ class ReviewTest < Minitest::Test
 
     assert_equal 422, last_response.status
     assert_includes last_response.body, 'No existe la cuenta Assets:Por-cobrar:Ana'
-    assert_includes last_response.body, 'name="open" value="Assets:Por-cobrar:Ana"'
+    assert_includes last_response.body, 'name="open[]" value="Assets:Por-cobrar:Ana"'
 
     post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Assets:Por-cobrar:Ana',
                                        choice: choice

@@ -115,6 +115,8 @@
           <%# The first submit button is the one Enter presses. Disabled, it makes Enter in a field do nothing: ⌘↩ saves. %>
           <button type="submit" disabled hidden></button>
           <input type="hidden" name="digest" value="<%= digest %>">
+          <%# The accounts that the person asked to open in a save that another row refused. %>
+          <% review[:opening].values.flatten.uniq.each do |name| %><input type="hidden" name="open[]" value="<%= h(name) %>"><% end %>
           <datalist id="review-accounts"><% accounts.each do |name| %><option value="<%= h(name) %>"><% end %></datalist>
           <datalist id="review-payees"><% payees.each do |name| %><option value="<%= h(name) %>"><% end %></datalist>
           <ol class="ledger">
@@ -160,8 +162,10 @@
                   <%# The guesses that the field does not hold: "Otras" says that the field holds one. %>
                   <% if others.any? %><p class="guesses"><%= others.size < guessed.size ? 'Otras:' : 'Sugeridas:' %> <% others.each do |name| %><button type="button" class="guess" data-account="<%= h(name) %>"><%= h(name) %></button><% end %></p><% end %>
                   <% if error %><span class="status failed"><%= h(error) %></span><% end %>
+                  <%# An account that the person already asked to open: it waits for a save that passes. %>
+                  <% review[:opening][line]&.each do |name| %><span class="status pending"><%= h(name) %> se abre al guardar</span><% end %>
                   <%# A second save, which also opens the account that the row names. %>
-                  <% if (missing = review[:open][line]) %><button type="submit" name="open" value="<%= h(missing) %>" data-busy="Abriendo…">Abrir la cuenta y guardar</button><% end %>
+                  <% if (missing = review[:open][line]) %><button type="submit" name="open[]" value="<%= h(missing) %>" data-busy="Abriendo…">Abrir la cuenta y guardar</button><% end %>
                 </div>
                 <data class="<%= tx[:amount]&.negative? ? 'debit' : 'credit' %>" value="<%= h(tx[:amount]&.to_s('F')) %>"><%= money(tx[:amount]) %> <%= h(tx[:currency]) %></data>
               </li>

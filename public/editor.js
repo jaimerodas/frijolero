@@ -404,7 +404,9 @@ function fieldsForm(form) {
   const element = (tag, props) => Object.assign(document.createElement(tag), props);
 
   // An account that the ledger does not open (E1001 names it), when a field holds it: the button
-  // saves again and the server opens it. Any other error is one line.
+  // saves again and the server opens it. Any other error is one line. The form keeps each account
+  // that the person approved, as an `open[]` field: a save with two new accounts takes two clicks,
+  // and the second must send both.
   function errorItem(e) {
     if (typeof e === 'string') return element('li', { textContent: e });
     const named = e.account && [...postings.querySelectorAll('input')].some((input) => input.value.trim() === e.account);
@@ -412,7 +414,7 @@ function fieldsForm(form) {
     const item = element('li', { textContent: `${e.message} ` });
     const button = element('button', { type: 'button', textContent: 'Abrir la cuenta y guardar' });
     button.addEventListener('click', () => {
-      form.elements.open.value = e.account;
+      form.append(element('input', { type: 'hidden', name: 'open[]', value: e.account }));
       form.requestSubmit();
     });
     item.append(button);
@@ -480,6 +482,7 @@ function fieldsForm(form) {
   function open(block) {
     const { fields } = block;
     form.elements.original.value = block.text;
+    form.querySelectorAll('input[name="open[]"]').forEach((input) => input.remove());
     const [merchant, tail] = fields.description;
     row.querySelector('time').textContent = block.text.slice(0, 10);
     const first = element('div', { textContent: merchant });
@@ -508,7 +511,6 @@ function fieldsForm(form) {
     if (busy) return;
     busy = true;
     const saved = await postEdit(form, showErrors);
-    form.elements.open.value = '';
     if (saved) return location.reload();
     busy = false;
   });

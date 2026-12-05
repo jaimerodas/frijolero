@@ -22,15 +22,15 @@ module Frijolero
     end
 
     helpers do
-      # "Abrir la cuenta y guardar": `open`, [account, the date of its first posting], gets its
-      # `open` line while the block saves, and a save that raises leaves that file as it was. Nil
-      # opens nothing. Under the ledger's lock.
-      def opening(open)
-        return yield unless open
+      # "Abrir la cuenta y guardar": each of `opens`, [account, the date of its first posting], gets
+      # its `open` line while the block saves, and a save that raises leaves that file as it was.
+      # Under the ledger's lock.
+      def opening(opens)
+        return yield if opens.empty?
 
         path = Config.account_opens_file
         before = File.read(path)
-        NewAccount.add_open_line(path, NewAccount.open_date(open.last), open.first)
+        opens.each { |account, date| NewAccount.add_open_line(path, NewAccount.open_date(date), account) }
         begin
           yield
         rescue StandardError
@@ -39,15 +39,20 @@ module Frijolero
         end
       end
 
-      # What the edit dialog asked to open, for `opening`: an account that LedgerAccounts.openable?
-      # takes and that the transaction, as edited, posts to. Nil for a whole file, which has no one date.
-      def edit_opening(edited)
-        account = params[:open].to_s
-        return if account.empty? || !params[:line].to_i.positive? || !LedgerAccounts.openable?(account)
+      # The accounts that the form asked to open, `open[]`: every one that the person approved so
+      # far, because a save with two new accounts takes two clicks.
+      def asked_to_open = Array(params[:open]).grep(String).uniq
 
-        [account, Date.iso8601(edited[0, 10])] if edited.match?(/^[ \t]+#{Regexp.escape(account)}(?:\s|\z)/)
+      # What the edit dialog asked to open, for `opening`: each account that LedgerAccounts.openable?
+      # takes and that the transaction, as edited, posts to. None for a whole file, which has no one date.
+      def edit_opening(edited)
+        return [] unless params[:line].to_i.positive?
+
+        date = Date.iso8601(edited[0, 10])
+        asked_to_open.select { |account| edited.match?(/^[ \t]+#{Regexp.escape(account)}(?:\s|\z)/) }
+                     .select { |account| LedgerAccounts.openable?(account) }.map { |account| [account, date] }
       rescue Date::Error
-        nil
+        []
       end
     end
 

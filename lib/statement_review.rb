@@ -16,13 +16,15 @@ module Frijolero
     PATTERN_END = %r{\s*(?:RFC ?[A-ZÑ&]{3,4}\d{6}|/REF|\(?D[óo]lar U\.S\.A\.|;\s).*\z}
 
     # The rows that cannot be saved, { line => message }. Then nothing is. `open` has the account
-    # of each row that a second save can open, { line => account }.
+    # of each row that a second save can open, { line => account }, and `opening` the accounts that
+    # the person already asked to open, { line => [account] }: the next save must send them again.
     class Invalid < StandardError
-      attr_reader :rows, :open
+      attr_reader :rows, :open, :opening
 
-      def initialize(rows, open = {})
+      def initialize(rows, open = {}, opening = {})
         @rows = rows
         @open = open
+        @opening = opening
         super('Revisa las filas marcadas: no se guardó nada.')
       end
     end
@@ -44,21 +46,20 @@ module Frijolero
     end
 
     # The rules text, with the new rules once `apply` ran; the new rules, { pattern => fields }; and
-    # the account that the save must open, with the date of its first row: [account, date] or nil.
+    # the accounts that the save must open, each with the date of its first row: [[account, date]].
     attr_reader :rules, :added, :opened
 
-    # `accounts` are the open ones, and `closed` is { account => date }. `open` is the account that
-    # the person asked to open: it counts as open here when LedgerAccounts.openable? takes it.
-    def initialize(path, rules:, accounts:, closed: {}, open: nil)
+    # `accounts` are the open ones, and `closed` is { account => date }. `open` has the accounts that
+    # the person asked to open: each counts as open here when LedgerAccounts.openable? takes it.
+    def initialize(path, rules:, accounts:, closed: {}, open: [])
       @blocks = Beancount::Parser.parse(path)
       @open = self.class.unclassified(@blocks)
       @rules = rules
       @known = YAML.safe_load(rules)&.dig('start_with')
       @known = {} unless @known.is_a?(Hash)
-      @accounts = accounts
       @closed = closed
-      @opening = open if openable?(open.to_s)
-      @accounts += [@opening].compact
+      @opening = open.select { |account| LedgerAccounts.openable?(account, accounts, closed) }
+      @accounts = accounts + @opening
       @added = {}
     end
 
@@ -78,7 +79,8 @@ module Frijolero
     def classified = @open.size - remaining
 
     def counts
-      { classified: classified, rules: @added.size, divided: @divided, remaining: remaining, opened: opened&.first }
+      { classified: classified, rules: @added.size, divided: @divided, remaining: remaining,
+        opened: (opened.map(&:first) if opened.any?) }
     end
 
     def changed?(original) = text != original || !@added.empty?
@@ -105,19 +107,23 @@ module Frijolero
     end
 
     def check(rows)
-      errors = rows.to_h { |row| [row.line, problem(row)] }.compact
+      errors = by_line(rows) { |row| problem(row) }
       return if errors.empty?
 
-      raise Invalid.new(errors, rows.to_h { |row| [row.line, row.accounts.find { |account| openable?(account) }] }
-                                    .compact)
+      raise Invalid.new(errors, by_line(rows) { |row| row.accounts.find { |account| openable?(account) } },
+                        by_line(rows) { |row| row.accounts & @opening })
     end
+
+    def by_line(rows) = rows.to_h { |row| [row.line, yield(row)] }.compact
 
     def openable?(account) = LedgerAccounts.openable?(account, @accounts, @closed)
 
-    # The account to open, when a row uses it, from the date of the first such row.
+    # Each account to open that a row uses, from the date of the first such row.
     def note_opened(rows)
-      first = rows.select { |row| row.accounts.include?(@opening) }.map { |row| row.transaction.block[:date] }.min
-      @opened = [@opening, Date.iso8601(first)] if @opening && first
+      @opened = @opening.filter_map do |account|
+        first = rows.select { |row| row.accounts.include?(account) }.map { |row| row.transaction.block[:date] }.min
+        [account, Date.iso8601(first)] if first
+      end
     end
 
     # The first row with a pattern gives its rule; another row with the same pattern only gets classified.

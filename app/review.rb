@@ -20,7 +20,7 @@ module Frijolero
       done = Ledger.lock { save_review(path, "#{account} #{period}") }
       redirect review_redirect(account, period, done), 303
     rescue StatementReview::Invalid => e
-      show_review(account, period, 422, error: e.message, errors: e.rows, open: e.open)
+      show_review(account, period, 422, error: e.message, errors: e.rows, open: e.open, opening: e.opening)
     rescue LedgerEdit::Stale
       show_review(account, period, 409, error: STALE_REVIEW, values: {})
     rescue LedgerEdit::Invalid, Psych::SyntaxError => e
@@ -47,8 +47,8 @@ module Frijolero
       def review_locals(account, period, view, review)
         return {} unless view == :review
 
-        { review: { error: nil, errors: {}, open: {}, values: {} }.merge(review), accounts: LedgerAccounts.active,
-          payees: LedgerAccounts.payees, **suggest_locals(account, period) }
+        { review: { error: nil, errors: {}, open: {}, opening: {}, values: {} }.merge(review),
+          accounts: LedgerAccounts.active, payees: LedgerAccounts.payees, **suggest_locals(account, period) }
       end
 
       # Under the ledger's lock: { classified:, rules:, remaining:, push: }. The digest is the file
@@ -64,10 +64,10 @@ module Frijolero
         review.counts.merge(push: push_review(label))
       end
 
-      # The form on the statement. `open` is the account of "Abrir la cuenta y guardar".
+      # The form on the statement, with the accounts of "Abrir la cuenta y guardar".
       def reviewed(path)
         StatementReview.new(path, rules: rules_content, accounts: LedgerAccounts.active,
-                                  closed: LedgerAccounts.closed, open: params[:open]).apply(review_values)
+                                  closed: LedgerAccounts.closed, open: asked_to_open).apply(review_values)
       end
     end
 
@@ -93,8 +93,8 @@ module Frijolero
     helpers do
       def review_redirect(account, period, done)
         query = { classified: done[:classified], new_rules: (done[:rules] if done[:rules].positive?),
-                  divided: (done[:divided] if done[:divided].to_i.positive?), opened: done[:opened],
-                  push: done[:push] }.compact
+                  divided: (done[:divided] if done[:divided].to_i.positive?),
+                  'opened[]' => done[:opened], push: done[:push] }.compact
         "/accounts/#{Rack::Utils.escape_path(account)}/#{period}#{'/review' if done[:remaining].positive?}?" \
           "#{Rack::Utils.build_query(query)}"
       end
@@ -105,8 +105,9 @@ module Frijolero
       end
 
       def review_done
+        opened = Array(params[:opened]).grep(String)
         REVIEW_DONE.filter_map { |name, (one, many)| count_of(params[name].to_i, one, many) } +
-          [("cuenta nueva #{params[:opened]}" if params[:opened])].compact
+          [("#{opened.one? ? 'cuenta nueva' : 'cuentas nuevas'} #{opened.join(', ')}" if opened.any?)].compact
       end
 
       def count_of(count, one, many) = ("#{count} #{count == 1 ? one : many}" if count.positive?)
