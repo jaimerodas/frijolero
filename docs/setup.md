@@ -192,7 +192,7 @@ confirmas, salvo el estado de cuenta que la cuenta espera (ver
 [Sin confirmar](#sin-confirmar)).
 
 1. En la app, abre el ledger, luego el menú con su nombre → "Configuración" → "Tokens de la API", y crea
-   un token. La página muestra el token una sola vez: cópialo.
+   un token que sirve para "Subir estados de cuenta". La página muestra el token una sola vez: cópialo.
 2. En la app Atajos, crea un atajo que recibe PDF de la hoja de compartir.
    Para cada PDF, el atajo hace este request con la acción "Obtener
    contenido de URL" (Get Contents of URL):
@@ -211,8 +211,8 @@ en ese ledger. "Revocar" cierra un token: el atajo que lo usa recibe `401`.
 La respuesta siempre es JSON, porque al atajo le cuesta leer el status:
 
 - `202` y `{"inbox": "https://…/inbox"}`: el PDF está en la Bandeja.
-- `401` y `{"error": "Token inválido"}`: falta el token, no es correcto o
-  está revocado.
+- `401` y `{"error": "Token inválido"}`: falta el token, no es correcto,
+  está revocado o es un token para leer.
 - `422` y `{"error": "…"}`: el archivo no es un PDF, o no hay cuentas.
 
 Para ver los errores en el teléfono, toma el valor `error` del diccionario.
@@ -265,6 +265,39 @@ actualiza sola, salvo mientras una hoja está abierta. Cuando la corrida
 termina, el PDF se queda 24 horas y dice qué sigue: "N por revisar" con
 Revisar, "listo" con "Ver estado de cuenta", o "falló". Esto también vale para
 un PDF que procesas con Procesar.
+
+## Preguntarle a Claude
+
+Claude puede leer tu ledger: en qué se fue el mes, si es más de lo normal,
+cuánto pagaste de intereses, cuánto vale lo que tienes. La app es un servidor
+MCP en `/api/mcp`, y Claude lo usa como un conector personalizado. Claude solo
+lee: ninguna herramienta cambia el ledger.
+
+1. En "Tokens de la API", crea un token que sirve para "Leer el ledger", y
+   cópialo.
+2. En Claude, agrega un conector personalizado con la URL
+   `https://<tu host>/api/mcp`. Elige entrar con una clave de API, pega el
+   token y mándalo como `Authorization: Bearer`.
+3. En una conversación, activa el conector y pregunta.
+
+Claude llama a la app desde los servidores de Anthropic, así que la app tiene
+que estar en internet, en el puerto 443. Un token para leer no sube nada, y
+uno para subir no lee nada. "Revocar" le quita el acceso a Claude.
+
+Las herramientas:
+
+| Herramienta | Qué contesta |
+|---|---|
+| `contexto` | La fecha de hoy, las cuentas y hasta qué día llegan los datos de cada una. |
+| `resultados` | El total de cada cuenta de ingreso y de gasto entre dos fechas, en MXN. |
+| `balance` | El saldo de cada cuenta en un día, en MXN a valor de mercado. |
+| `movimientos` | Los movimientos de una cuenta entre dos fechas, en páginas de 500. |
+| `consulta` | El resultado de una consulta `SELECT` de BQL sobre todo el ledger. |
+
+Los datos de una cuenta llegan hasta el cierre de su último estado de cuenta,
+no hasta hoy. Las cifras de `resultados` y de `balance` son las mismas que las
+de Reportes. Lo que Claude lee pasa por Anthropic: aplican los ajustes de
+privacidad de tu cuenta de Claude.
 
 ## Una corrida que falla
 

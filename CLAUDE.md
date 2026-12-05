@@ -13,6 +13,8 @@ The flow:
 3. A background job extracts the transactions with a model (OpenAI or Anthropic), applies the rules of the account and writes a `.beancount` file.
 4. The job adds the file to the ledger, then commits and pushes.
 
+Claude can also read a ledger, through the MCP server at `/api/mcp`.
+
 The ledger is a separate git repo. The PDFs live in an S3-compatible bucket, or on disk when no bucket is set. The user docs are in Spanish: `README.md`, `docs/setup.md`, `docs/ledger.md` and `docs/rules.md`.
 
 ## Commits
@@ -126,6 +128,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `rules-transfers.md` | Rules, Transfers |
 | `editors.md` | Editors, the edit dialog, Splits, "A missing account" |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
+| `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
 | `operations.md` | Environment variables, Operations: deploy, secrets, memory, image, backups, bucket rules |
@@ -133,6 +136,8 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 The trust boundaries. Read the file before you change one:
 
 - `LedgerScope`: a ledger page answers only its owner (Request side, in this file).
+- `App#api_scope`: a token opens only the `/api/` routes of its scope (`signin.md`).
+- `LedgerTools`: a query, an account and a date from a model go to rledger (`mcp.md`).
 - `Config::ACCOUNT_KEY`: an account key becomes a directory (`recientes-cuentas.md`).
 - `LedgerEdit`: the `file` and the `line` of a save stay inside the ledger (`editors.md`).
 - `LedgerAccounts.openable?`: a name from a form goes into an `open` line (`editors.md`).

@@ -67,6 +67,9 @@ cada movimiento.
 Si el ledger tiene errores, un disco rojo con el número aparece en la barra
 de arriba. El disco lleva a la página de errores.
 
+Claude puede leer el ledger y contestar preguntas sobre tu dinero, por ejemplo
+en qué se fue el mes (ver [setup.md](docs/setup.md#preguntarle-a-claude)).
+
 ## Documentación
 
 - [Instalar, correr y desplegar](docs/setup.md)

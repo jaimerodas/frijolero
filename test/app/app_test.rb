@@ -376,6 +376,47 @@ class AppTest < Minitest::Test
     assert_api_unauthorized
   end
 
+  # A token opens the routes of its scope only: one that uploads reads nothing, and one
+  # that reads uploads nothing.
+  def test_a_token_opens_only_the_api_of_its_scope
+    header 'Authorization', "Bearer #{Frijolero::ApiTokens.create('test', 'iPhone', 'upload')}"
+    mcp 'ping'
+
+    assert_api_unauthorized
+
+    header 'Authorization', "Bearer #{Frijolero::ApiTokens.create('test', 'Claude', 'read')}"
+    post '/api/upload'
+
+    assert_api_unauthorized
+  end
+
+  # Sinatra unescapes a path before it picks a route, so the scope is checked at the route.
+  def test_an_escaped_path_does_not_get_past_the_scope
+    header 'Authorization', "Bearer #{Frijolero::ApiTokens.create('test', 'iPhone', 'upload')}"
+    mcp 'ping', path: '/api/%6dcp'
+
+    assert_api_unauthorized
+  end
+
+  # Claude calls from Anthropic's servers, with no cookie. A foreign Origin must not stop it.
+  def test_mcp_answers_a_token_that_reads_in_its_ledger
+    other = Frijolero::Ledger.create(owner_id: admin.id, name: 'Otro')
+    header 'Authorization', "Bearer #{Frijolero::ApiTokens.create(other.id, 'Claude', 'read')}"
+    header 'Origin', 'https://claude.ai'
+
+    mcp 'tools/call', name: 'contexto'
+
+    assert_equal 200, last_response.status
+    # The ledger has no clone yet, so the tool fails, but in the ledger of the token.
+    assert_includes JSON.parse(last_response.body).dig('result', 'content', 0, 'text'), other.id
+  end
+
+  def test_mcp_without_a_token_is_unauthorized
+    mcp 'ping'
+
+    assert_api_unauthorized
+  end
+
   # Before api_tokens, API_TOKEN opened /api/. Migration reads it once; Login never does.
   def test_api_token_in_env_opens_nothing
     with_env('API_TOKEN' => 'tok') do
@@ -402,6 +443,11 @@ class AppTest < Minitest::Test
   end
 
   private
+
+  def mcp(method, path: '/api/mcp', **params)
+    body = JSON.generate(jsonrpc: '2.0', id: 1, method: method, params: params)
+    post path, body, 'CONTENT_TYPE' => 'application/json'
+  end
 
   def assert_api_unauthorized
     assert_equal 401, last_response.status

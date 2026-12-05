@@ -5,22 +5,26 @@ require 'securerandom'
 require 'time'
 
 module Frijolero
-  # The bearer tokens of /api/, the door of the iOS Shortcut. A token names its ledger,
-  # and an upload goes to that ledger. As with Signin, a token is 32 random bytes and the
-  # database keeps only their SHA-256, so a copy of the database opens nothing. The rows
-  # come back as hashes: token_sha256 (the id for revoking), name and last_used_at.
+  # The bearer tokens of /api/. A token names its ledger and has one scope: `upload` sends
+  # PDFs to the Bandeja of that ledger (the iOS Shortcut), and `read` reads the ledger at
+  # /api/mcp (Claude). As with Signin, a token is 32 random bytes and the database keeps
+  # only their SHA-256, so a copy of the database opens nothing. The rows come back as
+  # hashes: token_sha256 (the id for revoking), name, scope and last_used_at.
   module ApiTokens
+    # Each scope and its name on /tokens.
+    SCOPES = { 'upload' => 'Subir estados de cuenta', 'read' => 'Leer el ledger' }.freeze
+
     class << self
       # The raw token. The caller shows it once; nothing keeps it.
-      def create(ledger_id, name)
+      def create(ledger_id, name, scope = 'upload')
         raw = SecureRandom.urlsafe_base64(32)
-        DB.execute('INSERT INTO api_tokens (token_sha256, ledger_id, name) VALUES (?, ?, ?)',
-                   digest(raw), ledger_id, name)
+        DB.execute('INSERT INTO api_tokens (token_sha256, ledger_id, name, scope) VALUES (?, ?, ?, ?)',
+                   digest(raw), ledger_id, name, scope)
         raw
       end
 
       def for_ledger(ledger_id)
-        DB.execute('SELECT token_sha256, name, last_used_at FROM api_tokens WHERE ledger_id = ? ORDER BY rowid',
+        DB.execute('SELECT token_sha256, name, scope, last_used_at FROM api_tokens WHERE ledger_id = ? ORDER BY rowid',
                    ledger_id)
       end
 
@@ -29,14 +33,14 @@ module Frijolero
         DB.execute('DELETE FROM api_tokens WHERE ledger_id = ? AND token_sha256 = ?', ledger_id, token_sha256)
       end
 
-      # The ledger id of the token, or nil, and the token records its use. The owner of
-      # the ledger must be active: a blocked user keeps no door, because an upload can
+      # [ledger id, scope] of the token, or nil, and the token records its use. The owner
+      # of the ledger must be active: a blocked user keeps no door, because an upload can
       # cost a model call.
-      def ledger_id_for(raw, now: Time.now)
+      def find(raw, now: Time.now)
         DB.first('UPDATE api_tokens SET last_used_at = ? WHERE token_sha256 = ? AND ledger_id IN ' \
                  '(SELECT ledgers.id FROM ledgers JOIN users ON users.id = ledgers.owner_id ' \
-                 "WHERE users.status = 'active') RETURNING ledger_id", now.getutc.iso8601, digest(raw))
-          &.fetch('ledger_id')
+                 "WHERE users.status = 'active') RETURNING ledger_id, scope", now.getutc.iso8601, digest(raw))
+          &.values_at('ledger_id', 'scope')
       end
 
       private

@@ -384,9 +384,17 @@ class UploadsTest < Minitest::Test
     assert_includes last_response.body, 'data-busy="Guardando…"'
   end
 
-  # The Shortcut's way in. Login checks the token; App never sees it.
+  # The Shortcut's way in. Login finds the token, and the route checks its scope.
+  def test_api_upload_refuses_a_token_that_only_reads
+    post '/api/upload', { pdf: pdf_upload('estado.pdf') }, 'frijolero.api_scope' => 'read'
+
+    assert_equal 401, last_response.status
+    assert_equal({ 'error' => 'Token inválido' }, JSON.parse(last_response.body))
+    assert_empty Frijolero::App.inbox.items
+  end
+
   def test_api_upload_saves_the_pdf_and_answers_before_the_model
-    post '/api/upload', pdf: pdf_upload('estado.pdf')
+    api_post pdf: pdf_upload('estado.pdf')
 
     assert_equal 202, last_response.status
     assert_equal 'application/json', last_response.media_type
@@ -398,7 +406,7 @@ class UploadsTest < Minitest::Test
   # From APP_URL, as the sign-in links: never from the request's Host header.
   def test_api_upload_links_the_inbox_of_its_ledger
     with_env('APP_URL' => 'https://frijolero.test') do
-      post '/api/upload', { pdf: pdf_upload('estado.pdf') }, 'HTTP_HOST' => 'otro.example'
+      api_post({ pdf: pdf_upload('estado.pdf') }, 'HTTP_HOST' => 'otro.example')
     end
 
     assert_equal({ 'inbox' => 'https://frijolero.test/l/test/inbox' }, JSON.parse(last_response.body))
@@ -406,7 +414,7 @@ class UploadsTest < Minitest::Test
 
   def test_api_upload_queues_the_classification
     @client.classification = { 'account' => 'BBVA', 'period_start' => '2026-07-24', 'period_end' => '2026-08-23' }
-    post '/api/upload', pdf: pdf_upload('estado.pdf')
+    api_post pdf: pdf_upload('estado.pdf')
 
     @worker.work_one
 
@@ -415,7 +423,7 @@ class UploadsTest < Minitest::Test
   end
 
   def test_api_upload_of_a_non_pdf_answers_with_a_json_error
-    post '/api/upload', pdf: pdf_upload('foto.png', name: 'foto.png')
+    api_post pdf: pdf_upload('foto.png', name: 'foto.png')
 
     assert_equal 422, last_response.status
     assert_equal({ 'error' => 'Sube un PDF' }, JSON.parse(last_response.body))
@@ -425,7 +433,7 @@ class UploadsTest < Minitest::Test
   def test_api_upload_without_accounts_saves_nothing
     File.delete(File.join(@dir, 'config', 'accounts.yaml'))
 
-    post '/api/upload', pdf: pdf_upload('estado.pdf')
+    api_post pdf: pdf_upload('estado.pdf')
 
     assert_equal 422, last_response.status
     assert_includes JSON.parse(last_response.body)['error'], 'cuenta'
@@ -1515,10 +1523,13 @@ class UploadsTest < Minitest::Test
 
   private
 
+  # A POST to /api/upload as Login passes it on for an `upload` token.
+  def api_post(params, env = {}) = post('/api/upload', params, { 'frijolero.api_scope' => 'upload' }.merge(env))
+
   # The token of a new upload through the API, before the classifier.
   def api_upload(filename)
     before = Frijolero::App.inbox.items.map(&:token)
-    post '/api/upload', pdf: pdf_upload(filename)
+    api_post pdf: pdf_upload(filename)
     (Frijolero::App.inbox.items.map(&:token) - before).first
   end
 

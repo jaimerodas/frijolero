@@ -42,6 +42,7 @@ module Frijolero
     # The share sheet's way in (an iOS Shortcut); Login checks the token. Every answer is
     # JSON, the errors too: a Shortcut reads a body more easily than a status.
     post '/api/upload' do
+      api_scope 'upload'
       content_type :json
       halt 422, JSON.generate(error: 'Primero da de alta una cuenta') if Config.accounts.empty?
       pdfs = uploaded_pdfs

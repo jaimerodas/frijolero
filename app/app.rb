@@ -27,6 +27,9 @@ module Frijolero
 
     JOB_STATUS = { 'queued' => 'en cola', 'running' => 'corriendo', 'ok' => 'listo', 'failed' => 'falló' }.freeze
 
+    # The answer of /api/ to a token that opens nothing, or not this route.
+    API_UNAUTHORIZED = [401, { 'content-type' => 'application/json' }, JSON.generate(error: 'Token inválido')].freeze
+
     PER_LEDGER_LOCK = Mutex.new
 
     class << self
@@ -82,6 +85,13 @@ module Frijolero
     end
 
     helpers do
+      # First in each /api/ route: the scope that its token must have. Login found the token,
+      # but the check is here, where Sinatra has matched the path: /api/%6dcp reaches the
+      # route of /api/mcp, so a check on the path in Login would miss it.
+      def api_scope(scope)
+        halt(*API_UNAUTHORIZED) unless env['frijolero.api_scope'] == scope
+      end
+
       # The <head> every page shares. With `refresh`, poll.js fetches the page again every that many
       # seconds and swaps what changed, until the fresh page has no `refresh`.
       def head(title = Ledger.current.name, refresh: nil)
@@ -248,3 +258,4 @@ require_relative 'sorting'
 require_relative 'errors'
 require_relative 'ledger_settings'
 require_relative 'api_tokens'
+require_relative 'mcp'

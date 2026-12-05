@@ -8,25 +8,30 @@
   <main>
     <p class="meta"><a href="<%= ledger_path('/ledger') %>">Configuración</a></p>
     <h1>Tokens de la API</h1>
-    <p class="note">Con un token, el atajo de iOS sube PDF a la Bandeja de este ledger. Un token no abre nada más.</p>
+    <p class="note">Un token abre una sola cosa de este ledger. Con uno para subir, el atajo de iOS manda PDF a la Bandeja. Con uno para leer, Claude consulta tus cuentas y tus movimientos, y no cambia nada.</p>
 
     <% if new_token %>
       <div class="notice" role="status">
         <label for="new-token">Tu token nuevo</label>
         <input type="text" id="new-token" value="<%= h(new_token) %>" size="48" readonly autofocus>
         <p>Cópialo ahora: no se vuelve a mostrar.</p>
-        <p>En el atajo, la acción "Obtener contenido de URL" hace un <code>POST</code> a <code><%= h(ENV.fetch('APP_URL', '')) %>/api/upload</code>, con el header <code>Authorization</code> igual a <code>Bearer</code>, un espacio y el token. El PDF va en un campo de archivo llamado <code>pdf</code>.</p>
+        <% if new_scope == 'read' %>
+          <p>En Claude, agrega un conector personalizado con la URL <code><%= h(ENV.fetch('APP_URL', '')) %>/api/mcp</code>. Elige entrar con una clave de API, pega el token y mándalo como <code>Authorization: Bearer</code>.</p>
+        <% else %>
+          <p>En el atajo, la acción "Obtener contenido de URL" hace un <code>POST</code> a <code><%= h(ENV.fetch('APP_URL', '')) %>/api/upload</code>, con el header <code>Authorization</code> igual a <code>Bearer</code>, un espacio y el token. El PDF va en un campo de archivo llamado <code>pdf</code>.</p>
+        <% end %>
       </div>
     <% end %>
 
     <% if tokens.empty? %>
-      <p>Este ledger no tiene tokens. Crea uno para el atajo de iOS.</p>
+      <p>Este ledger no tiene tokens. Crea uno para el atajo de iOS o para Claude.</p>
     <% else %>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Nombre</th>
+              <th>Sirve para</th>
               <th>Último uso</th>
               <th></th>
             </tr>
@@ -35,6 +40,7 @@
             <% tokens.each do |token| %>
               <tr>
                 <th scope="row"><%= h(token['name']) %></th>
+                <td data-label="Sirve para"><%= h(Frijolero::ApiTokens::SCOPES.fetch(token['scope'])) %></td>
                 <td class="date" data-label="Último uso"><%= token['last_used_at'] ? h(local_time(token['last_used_at'])) : 'nunca' %></td>
                 <td>
                   <form method="post" action="<%= ledger_path('/tokens/revoke') %>">
@@ -54,6 +60,12 @@
       <label for="name">Nombre</label>
       <input type="text" id="name" name="name" maxlength="80" placeholder="iPhone de Ana" required>
       <p class="note">Para reconocerlo en esta lista, por ejemplo el teléfono que lo usa.</p>
+      <label for="scope">Sirve para</label>
+      <select id="scope" name="scope">
+        <% Frijolero::ApiTokens::SCOPES.each do |scope, label| %>
+          <option value="<%= scope %>"><%= h(label) %></option>
+        <% end %>
+      </select>
       <p class="actions"><button type="submit" class="primary">Crear token</button></p>
     </form>
   </main>

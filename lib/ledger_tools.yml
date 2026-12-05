@@ -1,0 +1,68 @@
+# The tools of /api/mcp, as `tools/list` gives them. LedgerTools has one method per name.
+- name: contexto
+  title: Cuentas y fechas
+  description: >-
+    Llama a esta primero. Da la fecha de hoy, las cuentas que tienen estados de cuenta (con la
+    fecha hasta la que llegan sus datos) y todas las cuentas del ledger con su primer y su
+    último movimiento.
+  inputSchema:
+    type: object
+    properties: {}
+  annotations: { readOnlyHint: true }
+
+- name: resultados
+  title: Ingresos y gastos
+  description: >-
+    El total de cada cuenta de Income y de Expenses entre dos fechas, en MXN al tipo de cambio
+    del último día. Un gasto es positivo y un ingreso es negativo.
+  inputSchema:
+    type: object
+    properties:
+      desde: { type: string, description: "Primer día, AAAA-MM-DD." }
+      hasta: { type: string, description: "Último día, AAAA-MM-DD. Si falta, hoy." }
+    required: [desde]
+  annotations: { readOnlyHint: true }
+
+- name: balance
+  title: Balance
+  description: >-
+    El saldo de cada cuenta de Assets, Liabilities y Equity en una fecha, en MXN a valor de
+    mercado. Un activo es positivo y una deuda es negativa: la suma de Assets y Liabilities es
+    el patrimonio neto.
+  inputSchema:
+    type: object
+    properties:
+      fecha: { type: string, description: "El día del balance, AAAA-MM-DD. Si falta, hoy." }
+  annotations: { readOnlyHint: true }
+
+- name: movimientos
+  title: Movimientos
+  description: >-
+    Los movimientos de una cuenta y de sus subcuentas entre dos fechas, del más viejo al más
+    nuevo, en páginas: fecha, beneficiario, descripción, cuenta, monto en MXN y las otras
+    cuentas de la transacción. Para sumar o agrupar muchos movimientos, usa `consulta`.
+  inputSchema:
+    type: object
+    properties:
+      cuenta: { type: string, description: "Una cuenta o un padre, por ejemplo Expenses o Liabilities:AMEX." }
+      desde: { type: string, description: "Primer día, AAAA-MM-DD." }
+      hasta: { type: string, description: "Último día, AAAA-MM-DD. Si falta, hoy." }
+      texto: { type: string, description: "Solo los que tienen este texto en el beneficiario o en la descripción." }
+      pagina: { type: integer, description: "La página, desde 1." }
+    required: [cuenta, desde]
+  annotations: { readOnlyHint: true }
+
+- name: consulta
+  title: Consulta BQL
+  description: >-
+    Corre una consulta SELECT de BQL (Beancount Query Language, en rustledger) sobre todo el
+    ledger, y contesta CSV. No hay JOIN. Columnas de un movimiento: date, year, month, payee,
+    narration, account, position. Ejemplo, el gasto por mes y por cuenta:
+    SELECT year, month, account, sum(convert(position, 'MXN')) AS total
+    WHERE account ~ '^Expenses' AND date >= 2026-01-01 GROUP BY year, month, account
+  inputSchema:
+    type: object
+    properties:
+      bql: { type: string, description: "La consulta. Empieza con SELECT." }
+    required: [bql]
+  annotations: { readOnlyHint: true }

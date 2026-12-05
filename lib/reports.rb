@@ -211,8 +211,10 @@ module Frijolero
       end
     end
 
-    def run(bql)
-      out, err, code = safe_capture('query', '--no-cache', '-q', '-f', 'json', Config.main_file, bql)
+    # The `--` keeps a query that starts with `-` from being an option: `-o<path>` would
+    # write a file, and `-F<path>` would read one.
+    def run(bql, format: 'json')
+      out, err, code = safe_capture('query', '--no-cache', '-q', '-f', format, '--', Config.main_file, bql)
       return out if code.zero?
 
       raise Error, err.strip.empty? ? "rledger salió con #{code}" : err.strip

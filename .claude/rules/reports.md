@@ -34,6 +34,7 @@ Each ledger is the data of its owner, so rledger runs only after `LedgerFiles.al
 - It refuses a ledger with more than 4 MB of text (`LedgerFiles::MAX_BYTES`), and counts each file before it reads it. rledger needs about 23 MB of memory for each MB of text, plus 10 MB (measured on 0.75 and 3 MB ledgers). The user's ledger is 0.74 MB.
 - On the real ledger (150 files), a walk takes 8 to 9 ms. There is no cache, because the stamp of `ledger_errors` sees only `.beancount` files.
 - `Reports.safe_capture` holds the ledger's lock from the walk through the rledger run, so no pull or write lands in between.
+- `Reports.run` puts `--` before the file and the query. Without it, a query that starts with `-` is an option of rledger: `-o<path>` writes a file and `-F<path>` reads one (measured on 0.24).
 - rledger runs with `PATH`, `HOME` and `TZ` only, so no secret reaches it. It reads `.rledger.toml` from its working directory. That is the app's directory, so never start rledger inside a ledger.
 
 - `income(from, to)` sums the Income and Expenses postings in the period.

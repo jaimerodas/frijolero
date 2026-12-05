@@ -10,8 +10,8 @@ module Frijolero
   # the rack-session default. secure: production? because bin/dev is plain http. The
   # App finds the user in env['frijolero.user'].
   #
-  # /api/ is for the iOS Shortcut, which has no cookie: it sends a token of ApiTokens as
-  # a bearer token instead, and the token names the ledger.
+  # /api/ is for a client with no cookie (the iOS Shortcut, Claude): it sends a token of
+  # ApiTokens as a bearer token instead, and the token names the ledger and its scope.
   class Login < Sinatra::Base
     set :views, App.views
     set :public_folder, App.public_folder # style.css before the filter
@@ -27,10 +27,12 @@ module Frijolero
 
     before do
       if request.path_info.start_with?('/api/')
-        ledger_id = ApiTokens.ledger_id_for(bearer_token)
-        halt 401, { 'content-type' => 'application/json' }, JSON.generate(error: 'Token inválido') unless ledger_id
-        # LedgerScope serves /api/ in the ledger that the token names.
+        ledger_id, scope = ApiTokens.find(bearer_token)
+        halt(*App::API_UNAUTHORIZED) unless ledger_id
+        # LedgerScope serves /api/ in the ledger that the token names. The route checks the
+        # scope (App#api_scope), because only Sinatra knows which route a path reaches.
         env['frijolero.api_ledger'] = ledger_id
+        env['frijolero.api_scope'] = scope
       elsif !OPEN.match?(request.path_info)
         env['frijolero.user'] = session_user
         sign_out unless env['frijolero.user']

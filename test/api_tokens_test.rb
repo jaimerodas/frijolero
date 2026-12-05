@@ -23,23 +23,29 @@ class ApiTokensTest < Minitest::Test
 
     row = Frijolero::DB.first('SELECT * FROM api_tokens')
     assert_equal({ 'token_sha256' => Digest::SHA256.hexdigest(raw), 'ledger_id' => 'test', 'name' => 'iPhone',
-                   'last_used_at' => nil }, row)
+                   'last_used_at' => nil, 'scope' => 'upload' }, row)
     assert_operator raw.size, :>=, 43, '32 random bytes'
   end
 
   def test_a_token_finds_its_ledger_and_records_the_use
     raw = Tokens.create(@other, 'iPhone')
 
-    assert_equal @other, Tokens.ledger_id_for(raw, now: Time.utc(2026, 10, 26, 12))
+    assert_equal [@other, 'upload'], Tokens.find(raw, now: Time.utc(2026, 10, 26, 12))
     assert_equal '2026-10-26T12:00:00Z', Tokens.for_ledger(@other).first['last_used_at']
+  end
+
+  # The scope decides which /api/ route the token opens (App#api_scope).
+  def test_a_token_keeps_the_scope_it_was_made_with
+    assert_equal %w[test read], Tokens.find(Tokens.create('test', 'Claude', 'read'))
+    assert_equal(%w[read], Tokens.for_ledger('test').map { |token| token['scope'] })
   end
 
   def test_an_unknown_token_finds_no_ledger
     Tokens.create('test', 'iPhone')
 
-    assert_nil Tokens.ledger_id_for('nope')
-    assert_nil Tokens.ledger_id_for('')
-    assert_nil Tokens.ledger_id_for(nil)
+    assert_nil Tokens.find('nope')
+    assert_nil Tokens.find('')
+    assert_nil Tokens.find(nil)
   end
 
   def test_for_ledger_lists_only_that_ledger
@@ -54,11 +60,11 @@ class ApiTokensTest < Minitest::Test
 
     Tokens.revoke(@other, sha('test'))
 
-    assert_equal 'test', Tokens.ledger_id_for(raw)
+    assert_equal 'test', Tokens.find(raw)&.first
 
     Tokens.revoke('test', sha('test'))
 
-    assert_nil Tokens.ledger_id_for(raw)
+    assert_nil Tokens.find(raw)
     assert_empty Tokens.for_ledger('test')
   end
 
@@ -67,6 +73,6 @@ class ApiTokensTest < Minitest::Test
     raw = Tokens.create('test', 'iPhone')
     Frijolero::DB.execute("UPDATE users SET status = 'blocked' WHERE id = 1")
 
-    assert_nil Tokens.ledger_id_for(raw)
+    assert_nil Tokens.find(raw)
   end
 end

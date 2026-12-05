@@ -70,6 +70,16 @@ class ReportsTest < Minitest::Test
     with_rledger(%(echo '{"rows": []}')) { assert_nil Reports.first_date }
   end
 
+  # A query that starts with `-` must not be an option of rledger: -o<path> would write a file.
+  def test_run_ends_the_options_before_the_file_and_the_query
+    seen = nil
+    with_ledger_dir do |dir|
+      Reports.stub(:capture, ->(*args) { seen = args and ['', '', 0] }) { Reports.run('-o/tmp/x', format: 'csv') }
+
+      assert_equal ['-f', 'csv', '--', File.join(dir, 'main.beancount'), '-o/tmp/x'], seen.last(5)
+    end
+  end
+
   def test_query_raises_with_stderr_when_rledger_fails
     error = assert_raises(Reports::Error) do
       with_rledger('echo "error: file not found" >&2; exit 1') { Reports.query('SELECT account') }
