@@ -204,9 +204,104 @@ class ReviewTest < Minitest::Test
 
     assert_equal 422, last_response.status
     assert_includes last_response.body, 'name="choice[1][account]" value="Expenses:Telefono"'
-    assert_includes last_response.body, 'Cuenta desconocida: Expenses:Telefono'
+    assert_includes last_response.body, '<span class="status failed">No existe la cuenta Expenses:Telefono</span>'
     assert_equal STATEMENT, File.read(@path)
     assert_empty @repo.messages
+  end
+
+  MAIN = 'main.beancount'
+
+  def main = File.read(File.join(@dir, MAIN))
+
+  def test_a_missing_account_offers_to_open_it_on_its_row_only
+    save('1' => { account: 'Expenses:Telefono' }, '5' => { account: 'Expenses:Home:Supplies' })
+
+    assert_equal 1, last_response.body.scan('Abrir la cuenta y guardar').size
+    assert_includes last_response.body,
+                    '<button type="submit" name="open" value="Expenses:Telefono" data-busy="Abriendo…">'
+  end
+
+  # One save: the `open` line on the first day of the month of the first row, the rows, one commit.
+  def test_abrir_la_cuenta_opens_it_and_saves_the_rows_in_one_commit
+    opens = main
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Travel:Air',
+                                       choice: { '19' => { account: 'Expenses:Travel:Air' },
+                                                 '15' => { account: 'Expenses:Travel:Air' },
+                                                 '5' => { account: 'Expenses:Home:Supplies' } }
+
+    assert_equal 303, last_response.status
+    assert_equal "#{opens}2026-10-01 open Expenses:Travel:Air\n", main
+    assert_equal 2, File.read(@path).scan("  Expenses:Travel:Air\n").size
+    assert_includes File.read(@path), "  Expenses:Home:Supplies\n"
+    assert_equal ['Revisión AMEX 2610'], @repo.messages
+    follow_redirect!
+    assert_includes last_response.body, '3 clasificadas, cuenta nueva Expenses:Travel:Air'
+  end
+
+  def test_the_open_line_goes_to_the_file_of_the_opens_when_the_ledger_has_one
+    opens = File.join(@dir, 'account_opens.beancount')
+    File.write(opens, "2026-01-01 open Assets:Other\n")
+    before = main
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Telefono',
+                                       choice: { '1' => { account: 'Expenses:Telefono' } }
+
+    assert_equal "2026-01-01 open Assets:Other\n2026-10-01 open Expenses:Telefono\n", File.read(opens)
+    assert_equal before, main
+  end
+
+  def test_a_save_that_fails_the_check_takes_the_open_line_back
+    before = main
+    @checker.errors = lambda {
+      File.read(@path).include?('Telefono') ? [{ code: 'E9', message: 'nope', file: 'x', line: 1 }] : []
+    }
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Telefono',
+                                       choice: { '1' => { account: 'Expenses:Telefono' } }
+
+    assert_equal 422, last_response.status
+    assert_equal before, main
+    assert_equal STATEMENT, File.read(@path)
+    assert_empty @repo.messages
+  end
+
+  # The button opens the account that it names, and no other: a second missing account still refuses.
+  def test_abrir_opens_one_account_and_refuses_another_that_is_missing
+    before = main
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Telefono',
+                                       choice: { '1' => { account: 'Expenses:Telefono' },
+                                                 '5' => { account: 'Expenses:Otra' } }
+
+    assert_equal 422, last_response.status
+    assert_equal ['Expenses:Otra'], last_response.body.scan(/name="open" value="([^"]+)"/).flatten
+    assert_equal before, main
+  end
+
+  def test_abrir_does_nothing_for_an_account_that_no_row_uses_or_a_name_that_beancount_refuses
+    before = main
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Nadie',
+                                       choice: { '1' => { account: 'Expenses:Utilities:Phone' } }
+
+    assert_equal 303, last_response.status
+    assert_equal before, main
+
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(File.read(@path)), open: 'expenses:casa',
+                                       choice: { '5' => { account: 'expenses:casa' } }
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'No existe la cuenta expenses:casa'
+    refute_includes last_response.body, 'Abrir la cuenta y guardar'
+    assert_equal before, main
+  end
+
+  def test_a_closed_account_says_when_it_closed_and_cannot_be_opened
+    File.write(File.join(@dir, MAIN), "#{main}2026-01-01 open Expenses:Vieja\n2026-06-30 close Expenses:Vieja\n")
+    before = main
+    post '/accounts/AMEX/2610/review', digest: Digest::SHA256.hexdigest(STATEMENT), open: 'Expenses:Vieja',
+                                       choice: { '1' => { account: 'Expenses:Vieja' } }
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'La cuenta Expenses:Vieja se cerró el 2026-06-30'
+    refute_includes last_response.body, 'Abrir la cuenta y guardar'
+    assert_equal before, main
   end
 
   def test_a_rule_pattern_must_start_the_description_and_be_new

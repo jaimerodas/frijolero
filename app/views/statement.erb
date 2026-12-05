@@ -142,6 +142,8 @@
                   <%# The guesses that the field does not hold: "Otras" says that the field holds one. %>
                   <% if others.any? %><p class="guesses"><%= others.size < guessed.size ? 'Otras:' : 'Sugeridas:' %> <% others.each do |name| %><button type="button" class="guess" data-account="<%= h(name) %>"><%= h(name) %></button><% end %></p><% end %>
                   <% if error %><span class="status failed"><%= h(error) %></span><% end %>
+                  <%# A second save, which also opens the account that the row names. %>
+                  <% if (missing = review[:open][line]) %><button type="submit" name="open" value="<%= h(missing) %>" data-busy="Abriendo…">Abrir la cuenta y guardar</button><% end %>
                 </div>
                 <data class="<%= tx[:amount]&.negative? ? 'debit' : 'credit' %>" value="<%= h(tx[:amount]&.to_s('F')) %>"><%= money(tx[:amount]) %> <%= h(tx[:currency]) %></data>
               </li>

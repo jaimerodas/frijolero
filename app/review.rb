@@ -17,7 +17,7 @@ module Frijolero
       done = Ledger.lock { save_review(path, "#{account} #{period}") }
       redirect review_redirect(account, period, done), 303
     rescue StatementReview::Invalid => e
-      show_review(account, period, 422, error: e.message, errors: e.rows)
+      show_review(account, period, 422, error: e.message, errors: e.rows, open: e.open)
     rescue LedgerEdit::Stale
       show_review(account, period, 409, error: STALE_REVIEW, values: {})
     rescue LedgerEdit::Invalid, Psych::SyntaxError => e
@@ -44,7 +44,7 @@ module Frijolero
       def review_locals(account, period, view, review)
         return {} unless view == :review
 
-        { review: { error: nil, errors: {}, values: {} }.merge(review), accounts: LedgerAccounts.active,
+        { review: { error: nil, errors: {}, open: {}, values: {} }.merge(review), accounts: LedgerAccounts.active,
           payees: LedgerAccounts.payees, **suggest_locals(account, period) }
       end
 
@@ -54,19 +54,27 @@ module Frijolero
         text = File.read(path)
         raise LedgerEdit::Stale unless params[:digest] == Digest::SHA256.hexdigest(text)
 
-        review = StatementReview.new(path, rules: rules_content, accounts: LedgerAccounts.active).apply(review_values)
+        review = reviewed(path)
         return review.counts unless review.changed?(text)
 
         write_review(path, text, review)
         review.counts.merge(push: push_review(label))
       end
+
+      # The form on the statement. `open` is the account of "Abrir la cuenta y guardar".
+      def reviewed(path)
+        StatementReview.new(path, rules: rules_content, accounts: LedgerAccounts.active,
+                                  closed: LedgerAccounts.closed, open: params[:open]).apply(review_values)
+      end
     end
 
     helpers do
-      # The rules file is written after the check passes, so a refused save leaves both files as they were.
+      # The rules file is written after the check passes, so a refused save leaves every file as it was.
       def write_review(path, text, review)
-        LedgerEdit.new(file: ledger_relative(path), line: nil, checker: self.class.reports)
-                  .save(original: text, edited: review.text)
+        opening(review.opened) do
+          LedgerEdit.new(file: ledger_relative(path), line: nil, checker: self.class.reports)
+                    .save(original: text, edited: review.text)
+        end
         File.write(Config.rules_path(params[:account]), review.rules) unless review.added.empty?
       end
 
@@ -82,16 +90,20 @@ module Frijolero
     helpers do
       def review_redirect(account, period, done)
         query = { classified: done[:classified], new_rules: (done[:rules] if done[:rules].positive?),
-                  push: done[:push] }.compact
+                  opened: done[:opened], push: done[:push] }.compact
         "/accounts/#{Rack::Utils.escape_path(account)}/#{period}#{'/review' if done[:remaining].positive?}?" \
           "#{Rack::Utils.build_query(query)}"
       end
 
       def review_notice
-        text = [count_of(params[:classified].to_i, 'clasificada', 'clasificadas'),
-                count_of(params[:new_rules].to_i, 'regla nueva', 'reglas nuevas')].compact.join(', ')
-        text = 'Nada que guardar' if text.empty?
+        text = review_done.empty? ? 'Nada que guardar' : review_done.join(', ')
         params[:push] ? "#{text}. Guardado, pero no se pudo subir: #{params[:push]}" : text
+      end
+
+      def review_done
+        [count_of(params[:classified].to_i, 'clasificada', 'clasificadas'),
+         count_of(params[:new_rules].to_i, 'regla nueva', 'reglas nuevas'),
+         ("cuenta nueva #{params[:opened]}" if params[:opened])].compact
       end
 
       def count_of(count, one, many) = ("#{count} #{count == 1 ? one : many}" if count.positive?)

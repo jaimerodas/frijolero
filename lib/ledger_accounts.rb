@@ -5,15 +5,28 @@ module Frijolero
   # payees that the ledger already uses, for the payee fields.
   module LedgerAccounts
     OPEN = /^\d{4}-\d{2}-\d{2} open (\S+)/
-    CLOSE = /^\d{4}-\d{2}-\d{2} close (\S+)/
+    CLOSE = /^(\d{4}-\d{2}-\d{2}) close (\S+)/
     # The first of two strings in a transaction's header.
     PAYEE = /^\d{4}-\d{2}-\d{2}[ \t]+(?:[*!]|txn)[ \t]+"((?:[^"\\]|\\.)*)"[ \t]+"/
 
     # Opened and not closed: a name only a rule uses, or a closed account, would fail the
     # ledger check. ponytail: an account closed and opened again counts as closed.
     def self.active
-      (text.scan(OPEN) - text.scan(CLOSE)).flatten.uniq.sort
+      (text.scan(OPEN).flatten - closed.keys).uniq.sort
     end
+
+    # { account => the date of its `close` }.
+    def self.closed = text.scan(CLOSE).to_h { |date, account| [account, date] }
+
+    # A name that a save can open: one that Beancount takes and that the ledger never opened. A
+    # closed account cannot open again. The name goes into an `open` line, so this is its check.
+    def self.openable?(account, active = self.active, closed = self.closed)
+      account.match?(NewAccount::BEANCOUNT_ACCOUNT) && !active.include?(account) && !closed.key?(account)
+    end
+
+    # The two messages of an account that cannot take a posting: Revisar's and the ledger check's.
+    def self.missing(account) = "No existe la cuenta #{account}"
+    def self.closed_on(account, date) = "La cuenta #{account} se cerró el #{date}"
 
     # Each payee once, the most used first: a <datalist> shows them in this order.
     def self.payees

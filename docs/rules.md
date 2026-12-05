@@ -149,10 +149,28 @@ nuevas al final de `start_with`. Después aplica las reglas de la cuenta, las
 viejas y las nuevas, a los movimientos que dejaste vacíos. Luego revisa el
 ledger una vez y hace un solo commit, `Revisión <Key> YYMM`.
 
-Si una fila tiene un error, como una cuenta que no existe, la app no guarda
-nada. Marca la fila con el error y conserva lo que escribiste. Si el estado de
-cuenta cambió mientras lo revisabas, por una corrida o un pull, la app no
-guarda nada y muestra los movimientos otra vez, como una página nueva.
+Si una fila tiene un error, la app no guarda nada. Marca la fila con el error
+y conserva lo que escribiste. Si el estado de cuenta cambió mientras lo
+revisabas, por una corrida o un pull, la app no guarda nada y muestra los
+movimientos otra vez, como una página nueva.
+
+### Una cuenta que no existe
+
+Si escribes una cuenta que el ledger no tiene, la fila dice "No existe la
+cuenta" y muestra el botón "Abrir la cuenta y guardar". El botón abre esa
+cuenta y guarda todo el formulario, en un solo commit.
+
+- El `open` lleva la fecha del primer día del mes del primer movimiento que
+  usa la cuenta. Si ese movimiento es del día 1, lleva el primer día del mes
+  anterior.
+- El `open` va en `account_opens.beancount` si el ledger lo tiene. Si no, va
+  en el archivo principal.
+- Cada botón abre una sola cuenta, la que nombra su fila.
+- Una cuenta cerrada, o un nombre que Beancount no acepta (como
+  `expenses:comida`), no tiene botón. Corrige la cuenta.
+
+El formulario de una transacción (la pestaña Campos, que se abre con la fecha
+del movimiento) tiene el mismo botón.
 
 ### Cuentas sugeridas
 

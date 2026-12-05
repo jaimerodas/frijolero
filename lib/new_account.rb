@@ -37,6 +37,10 @@ module Frijolero
         text + YAML.dump({ key => entry }).delete_prefix("---\n")
       end
 
+      # The date of an `open` that a save adds for a posting on `first_use`: the first day of that
+      # month, or of the month before when the posting is on the 1st.
+      def open_date(first_use) = first_use.day == 1 ? first_use << 1 : first_use - first_use.day + 1
+
       # Appends `date open account` unless the file already opens that account.
       def add_open_line(path, date, account)
         text = File.exist?(path) ? File.read(path) : ''

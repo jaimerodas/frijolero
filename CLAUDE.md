@@ -360,7 +360,7 @@ Revisar is a mode. The month is plain text, with no menu and no arrows, so nothi
 - An empty field changes nothing. A row with no account stays unclassified, and the rules run on it.
 - The rules never run on a row that the person filled. The AMAZON rule has `narration: ''`, and `Rules.merge` drops only nil, so it would blank the narration that the person typed.
 - Regla adds a `start_with` entry with only the fields that the row gives (`RulesText.with_rule`). The pattern starts as the description cut at the RFC, the `/REF` or the amount in dollars (`StatementReview.pattern`), because these change with each charge. The pattern must be the start of the description, it must be new, and the rule needs a field.
-- A row that cannot be saved (an unknown account, a bad pattern) refuses the whole save with 422. The page shows the message on each such row and keeps every value. The account list is `LedgerAccounts.active`, the same as the editors use.
+- A row that cannot be saved (an account that the ledger does not open, a closed account, a bad pattern) refuses the whole save with 422. The page shows the message on each such row and keeps every value. The account list is `LedgerAccounts.active`, the same as the editors use. A row with a missing account also gets "Abrir la cuenta y guardar" (see "A missing account").
 - The form sends the SHA-256 of the file that it showed. If a job, a pull or another tab changed the file, the answer is 409, and the page shows the current rows as a fresh page does (empty, or with their guesses), because the lines moved.
 - The rules file is written only after the statement passes the check, so a refused save leaves both files as they were. A failed push keeps the commit and says so in the notice.
 - The account field is an `<input>` with a native `<datalist>`. The editors need a script because a textarea cannot use one. The payee field has a `<datalist>` of the ledger's payees, the same list as the edit dialog.
@@ -439,6 +439,17 @@ The save (`POST /edit`):
 rledger prints real paths. `Reports.ledger_file` makes them relative to the real path of `LEDGER_DIR`, because `bin/dev` gets to the ledger through a symlink.
 
 The account autocomplete lists `LedgerAccounts.active`: the `open` lines minus the `close` lines, in every file that rledger reads (`LedgerFiles.all`). A name that only a rule uses, or a closed account, fails the check. The list opens only where an account goes (`BEANCOUNT_SPOT`, `RULES_SPOT` and `ACCOUNTS_SPOT` in `editor.js`). It is a script because a textarea cannot use a `<datalist>`.
+
+#### A missing account (issue #16, December 2026)
+
+An account field can name an account that the ledger does not open. Revisar and Campos then say "No existe la cuenta X" and offer "Abrir la cuenta y guardar". Before, the person left the form, added the `open` line in a file editor, and came back.
+
+- The words are in one place: `LedgerAccounts.missing` and `LedgerAccounts.closed_on`. Revisar checks each row before it writes. `Reports.check` puts the same words on rledger's `E1001` ("was never opened") and `E1003` ("inactive account"), so the errors page, the journal and the editors read the same. An `E1001` also has `account`, the name, which the button of Campos needs.
+- The button sends the same form again, plus `open`, the name. The server opens only what `LedgerAccounts.openable?` takes: a name that matches `NewAccount::BEANCOUNT_ACCOUNT` and that no file ever opened. So a closed account ("La cuenta X se cerró el …") and a name that Beancount refuses get the message alone. The name goes into an `open` line, so this check is its trust boundary.
+- The account must be in use: on a row of the form in Revisar, on a posting of the transaction in Campos. One click opens one account, the one that the button names.
+- `opening` (`app/edits.rb`) appends the line with `NewAccount.add_open_line`, where `/accounts/new` puts it, and then runs the save. A save that raises puts that file back. So the `open` and the change are one check, one commit and one push.
+- The date is `NewAccount.open_date`: the first day of the month of the first posting, or of the month before when that posting is on the 1st (asked in December 2026). Beancount would take the day of the posting.
+- The text editors have the message and no button. A person types the `open` line there, and a whole file has no one date.
 
 ### Converters (`lib/converters/`)
 

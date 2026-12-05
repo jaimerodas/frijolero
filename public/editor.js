@@ -403,8 +403,24 @@ function fieldsForm(form) {
 
   const element = (tag, props) => Object.assign(document.createElement(tag), props);
 
+  // An account that the ledger does not open (E1001 names it), when a field holds it: the button
+  // saves again and the server opens it. Any other error is one line.
+  function errorItem(e) {
+    if (typeof e === 'string') return element('li', { textContent: e });
+    const named = e.account && [...postings.querySelectorAll('input')].some((input) => input.value.trim() === e.account);
+    if (!named) return element('li', { textContent: `${e.code} ${e.message}` });
+    const item = element('li', { textContent: `${e.message} ` });
+    const button = element('button', { type: 'button', textContent: 'Abrir la cuenta y guardar' });
+    button.addEventListener('click', () => {
+      form.elements.open.value = e.account;
+      form.requestSubmit();
+    });
+    item.append(button);
+    return item;
+  }
+
   function showErrors(list) {
-    errors.replaceChildren(...list.map((e) => element('li', { textContent: typeof e === 'string' ? e : `${e.code} ${e.message}` })));
+    errors.replaceChildren(...list.map(errorItem));
     errors.hidden = list.length === 0;
   }
 
@@ -451,7 +467,9 @@ function fieldsForm(form) {
     event.preventDefault();
     if (busy) return;
     busy = true;
-    if (await postEdit(form, showErrors)) return location.reload();
+    const saved = await postEdit(form, showErrors);
+    form.elements.open.value = '';
+    if (saved) return location.reload();
     busy = false;
   });
 

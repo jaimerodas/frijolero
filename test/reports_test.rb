@@ -398,13 +398,28 @@ class ReportsTest < Minitest::Test
     end
   end
 
+  # rledger 0.24's words for a posting to a closed account, in the words of Revisar.
+  def test_check_says_when_an_account_closed
+    with_ledger_dir do |dir|
+      out = JSON.generate(diagnostics: [{ file: File.join(File.realpath(dir), 'main.beancount'), line: 8, end_line: 11,
+                                          severity: 'error', code: 'E1003',
+                                          message: 'Posting to inactive account Expenses:Food on 2026-03-01 ' \
+                                                   '(closed on 2026-02-01)' }])
+      errors = Reports.stub(:capture, ->(*) { [out, '', 1] }) { Reports.check }
+
+      assert_equal [{ code: 'E1003', message: 'La cuenta Expenses:Food se cerró el 2026-02-01',
+                      file: 'main.beancount', line: 8, end_line: 11 }], errors
+    end
+  end
+
   def test_check_lists_each_error_once_with_its_relative_location_and_leaves_warnings_out
     with_symlinked_ledger_dir do |real|
       out = File.read(fixture_path('report/check_errors.json')).gsub('/data/ledger', real)
       errors = Reports.stub(:capture, ->(*) { [out, '', 1] }) { Reports.check }
 
-      assert_equal [{ code: 'E1001', message: 'Account Expenses:Transportation:Tollz was never opened',
-                      file: 'accounts/AMEX/AMEX 2607.beancount', line: 325, end_line: 328 },
+      assert_equal [{ code: 'E1001', message: 'No existe la cuenta Expenses:Transportation:Tollz',
+                      file: 'accounts/AMEX/AMEX 2607.beancount', line: 325, end_line: 328,
+                      account: 'Expenses:Transportation:Tollz' },
                     { code: 'P0012', message: 'parse error: unexpected input',
                       file: 'main.beancount', line: 8, end_line: 11 }], errors
     end

@@ -18,7 +18,39 @@ module Frijolero
         TransactionFields.apply(params[:original], payee: params[:payee], narration: params[:narration],
                                                    accounts: accounts)
       end
+    end
 
+    helpers do
+      # "Abrir la cuenta y guardar": `open`, [account, the date of its first posting], gets its
+      # `open` line while the block saves, and a save that raises leaves that file as it was. Nil
+      # opens nothing. Under the ledger's lock.
+      def opening(open)
+        return yield unless open
+
+        path = Config.account_opens_file
+        before = File.read(path)
+        NewAccount.add_open_line(path, NewAccount.open_date(open.last), open.first)
+        begin
+          yield
+        rescue StandardError
+          File.write(path, before)
+          raise
+        end
+      end
+
+      # What the edit dialog asked to open, for `opening`: an account that LedgerAccounts.openable?
+      # takes and that the transaction, as edited, posts to. Nil for a whole file, which has no one date.
+      def edit_opening(edited)
+        account = params[:open].to_s
+        return if account.empty? || !params[:line].to_i.positive? || !LedgerAccounts.openable?(account)
+
+        [account, Date.iso8601(edited[0, 10])] if edited.match?(/^[ \t]+#{Regexp.escape(account)}(?:\s|\z)/)
+      rescue Date::Error
+        nil
+      end
+    end
+
+    helpers do
       # Campos of a transaction, its description cut where the statement page cuts it; nil off one.
       def edit_fields(text)
         fields = TransactionFields.of(text)
@@ -56,7 +88,8 @@ module Frijolero
     post '/edit' do
       Ledger.lock do
         edit = ledger_edit
-        text = edit.save(original: params[:original], edited: edited_text)
+        edited = edited_text.to_s
+        text = opening(edit_opening(edited)) { edit.save(original: params[:original], edited: edited) }
         self.class.repo.commit_and_push(edit.commit_message(original: params[:original], edited: text))
       end
       status 204

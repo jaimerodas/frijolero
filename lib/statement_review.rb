@@ -19,12 +19,14 @@ module Frijolero
     # dollars, because the next charge of the same merchant has another reference and amount.
     PATTERN_END = %r{\s*(?:RFC ?[A-ZÑ&]{3,4}\d{6}|/REF|\(?D[óo]lar U\.S\.A\.|;\s).*\z}
 
-    # The rows that cannot be saved, { line => message }. Then nothing is.
+    # The rows that cannot be saved, { line => message }. Then nothing is. `open` has the account
+    # of each row that a second save can open, { line => account }.
     class Invalid < StandardError
-      attr_reader :rows
+      attr_reader :rows, :open
 
-      def initialize(rows)
+      def initialize(rows, open = {})
         @rows = rows
+        @open = open
         super('Revisa las filas marcadas: no se guardó nada.')
       end
     end
@@ -45,16 +47,22 @@ module Frijolero
             .to_h { |tx| [tx.block[:line], tx] }
     end
 
-    # The rules text, with the new rules once `apply` ran; and the new rules, { pattern => fields }.
-    attr_reader :rules, :added
+    # The rules text, with the new rules once `apply` ran; the new rules, { pattern => fields }; and
+    # the account that the save must open, with the date of its first row: [account, date] or nil.
+    attr_reader :rules, :added, :opened
 
-    def initialize(path, rules:, accounts:)
+    # `accounts` are the open ones, and `closed` is { account => date }. `open` is the account that
+    # the person asked to open: it counts as open here when LedgerAccounts.openable? takes it.
+    def initialize(path, rules:, accounts:, closed: {}, open: nil)
       @blocks = Beancount::Parser.parse(path)
       @open = self.class.unclassified(@blocks)
       @rules = rules
       @known = YAML.safe_load(rules)&.dig('start_with')
       @known = {} unless @known.is_a?(Hash)
       @accounts = accounts
+      @closed = closed
+      @opening = open if openable?(open.to_s)
+      @accounts += [@opening].compact
       @added = {}
     end
 
@@ -71,7 +79,7 @@ module Frijolero
     def remaining = self.class.unclassified(@blocks).size
     def classified = @open.size - remaining
 
-    def counts = { classified: classified, rules: @added.size, remaining: remaining }
+    def counts = { classified: classified, rules: @added.size, remaining: remaining, opened: opened&.first }
     def changed?(original) = text != original || !@added.empty?
 
     private
@@ -89,13 +97,25 @@ module Frijolero
     def choose(values)
       rows = values.filter_map { |line, fields| row(line, fields) }
       check(rows)
+      note_opened(rows)
       rows.each { |row| remember(row) }
       rows.to_h { |row| [row.transaction, changes(row)] }.reject { |_, changes| changes.empty? }
     end
 
     def check(rows)
       errors = rows.to_h { |row| [row.line, problem(row)] }.compact
-      raise Invalid, errors unless errors.empty?
+      return if errors.empty?
+
+      raise Invalid.new(errors, rows.to_h { |row| [row.line, row.choice['account']] }
+                                    .select { |_, account| openable?(account) })
+    end
+
+    def openable?(account) = LedgerAccounts.openable?(account, @accounts, @closed)
+
+    # The account to open, when a row uses it, from the date of the first such row.
+    def note_opened(rows)
+      first = rows.select { |row| row.choice['account'] == @opening }.map { |row| row.transaction.block[:date] }.min
+      @opened = [@opening, Date.iso8601(first)] if @opening && first
     end
 
     # The account, and the payee and narration where they differ from what the row shows: the
@@ -117,7 +137,8 @@ module Frijolero
 
     def problem(row)
       account = row.choice['account']
-      return "Cuenta desconocida: #{account}" unless account.empty? || @accounts.include?(account)
+      return LedgerAccounts.closed_on(account, @closed[account]) if @closed.key?(account)
+      return LedgerAccounts.missing(account) unless account.empty? || @accounts.include?(account)
 
       pattern_problem(row) unless row.pattern.empty?
     end

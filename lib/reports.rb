@@ -17,6 +17,10 @@ module Frijolero
     CONVERSIONS = 'Equity:Conversiones'
     # Rows the balance sheet makes up. They are not accounts, so no journal.
     SYNTHETIC = [EARNINGS, UNREALIZED, CONVERSIONS].freeze
+    # rledger 0.24's messages of a posting to an account that was never opened (E1001), and to one
+    # that closed before it (E1003).
+    NEVER_OPENED = /\AAccount (\S+) was never opened/
+    INACTIVE = /\APosting to inactive account (\S+) on \S+ \(closed on (\S+)\)/
 
     module_function
 
@@ -237,9 +241,20 @@ module Frijolero
       { code: 'UNSAFE', message: unsafe.problem, file: unsafe.file, line: unsafe.line, end_line: unsafe.line + 1 }
     end
 
+    # An E1001 also names its `account`, so the edit dialog can offer to open it.
     def check_error(diagnostic)
       code, message, file, line, end_line = diagnostic.values_at('code', 'message', 'file', 'line', 'end_line')
-      { code: code, message: message, file: ledger_file(file), line: line, end_line: end_line }
+      { code: code, message: in_spanish(message), file: ledger_file(file), line: line, end_line: end_line,
+        account: message[NEVER_OPENED, 1] }.compact
+    end
+
+    # The two errors that an account field can cause (E1001 and E1003), in the words of Revisar.
+    def in_spanish(message)
+      case message
+      when NEVER_OPENED then LedgerAccounts.missing(Regexp.last_match(1))
+      when INACTIVE then LedgerAccounts.closed_on(Regexp.last_match(1), Regexp.last_match(2))
+      else message
+      end
     end
 
     # A file rledger printed, relative to the ledger. rledger resolves symlinks, and

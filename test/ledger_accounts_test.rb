@@ -68,4 +68,31 @@ class LedgerAccountsTest < Minitest::Test
       assert_equal %w[Assets:Bank], Frijolero::LedgerAccounts.active
     end
   end
+
+  # What an account field can still open: a name that Beancount takes and that the ledger never opened.
+  def test_only_a_valid_name_that_was_never_opened_can_be_opened
+    with_ledger_dir do |dir|
+      File.write(File.join(dir, 'main.beancount'), <<~BEAN)
+        2020-01-01 open Assets:Main
+        2020-01-01 open Assets:Old
+        2021-03-01 close Assets:Old
+      BEAN
+      accounts = Frijolero::LedgerAccounts
+
+      assert_equal({ 'Assets:Old' => '2021-03-01' }, accounts.closed)
+      assert_equal %w[Assets:Main], accounts.active
+      assert accounts.openable?('Assets:Accounts-Receivable:Amex')
+      refute accounts.openable?('Assets:Main')
+      refute accounts.openable?('Assets:Old')
+      refute accounts.openable?('assets:main')
+      refute accounts.openable?('Savings:Main')
+      refute accounts.openable?("Assets:New\n2020-01-01 open Assets:Other")
+    end
+  end
+
+  def test_the_messages_of_an_account_that_cannot_take_a_posting
+    assert_equal 'No existe la cuenta Assets:New', Frijolero::LedgerAccounts.missing('Assets:New')
+    assert_equal 'La cuenta Assets:Old se cerró el 2021-03-01',
+                 Frijolero::LedgerAccounts.closed_on('Assets:Old', '2021-03-01')
+  end
 end

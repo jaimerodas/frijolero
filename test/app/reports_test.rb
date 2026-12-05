@@ -1153,6 +1153,57 @@ class ReportsPageTest < Minitest::Test
     end
   end
 
+  # Campos's "Abrir la cuenta y guardar": the save again with `open`, which the ledger then opens
+  # on the first day of the month of the transaction, in the same commit.
+  def post_fields_opening(account, fields = { '2' => account })
+    post '/edit', file: 'accounts/AMEX/AMEX 2607.beancount', line: 2, original: STATEMENT.lines[0..2].join,
+                  payee: 'AMAZON', narration: 'compra', account: fields, open: account
+  end
+
+  def test_the_fields_can_open_the_account_that_they_name
+    with_statement do |path|
+      main = File.join(File.dirname(path, 3), 'main.beancount')
+      File.write(main, "2026-01-01 open Liabilities:AMEX\n")
+      post_fields_opening('Assets:Por-cobrar:Amex')
+
+      assert_equal 204, last_response.status
+      assert_equal "2026-01-01 open Liabilities:AMEX\n2026-07-01 open Assets:Por-cobrar:Amex\n", File.read(main)
+      assert_includes File.read(path), "  Assets:Por-cobrar:Amex\n"
+      assert_equal 1, @repo.messages.size
+    end
+  end
+
+  def test_an_open_that_fails_the_check_leaves_both_files
+    with_statement do |path|
+      main = File.join(File.dirname(path, 3), 'main.beancount')
+      File.write(main, "2026-01-01 open Liabilities:AMEX\n")
+      @reports.check_errors = -> { File.read(path).include?('Por-cobrar') ? [{ code: 'E9', file: 'x', line: 1 }] : [] }
+      post_fields_opening('Assets:Por-cobrar:Amex')
+
+      assert_equal 422, last_response.status
+      assert_equal "2026-01-01 open Liabilities:AMEX\n", File.read(main)
+      assert_equal STATEMENT, File.read(path)
+    end
+  end
+
+  # No `open` line for an account that the transaction does not post to, that is open or closed
+  # already, that Beancount refuses, or for a whole file, which has no one date.
+  def test_an_open_that_the_edit_does_not_need_writes_no_line
+    with_statement do |path|
+      main = File.join(File.dirname(path, 3), 'main.beancount')
+      opens = "2026-01-01 open Liabilities:AMEX\n2026-01-01 open Expenses:Vieja\n2026-02-01 close Expenses:Vieja\n"
+      File.write(main, opens)
+      post_fields_opening('Assets:Otra', { '2' => 'Expenses:Compras' })
+      post_fields_opening('Liabilities:AMEX', {})
+      post_fields_opening('Expenses:Vieja')
+      post '/edit', file: 'accounts/AMEX/AMEX 2607.beancount', original: File.read(path),
+                    content: File.read(path).sub('Vieja', 'Nueva'), open: 'Expenses:Nueva'
+
+      assert_equal 204, last_response.status
+      assert_equal opens, File.read(main)
+    end
+  end
+
   def test_edit_answers_with_the_errors_that_start_inside_the_block
     with_statement do
       inside = { code: 'E1001', message: 'Account Expenses:Compras was never opened',

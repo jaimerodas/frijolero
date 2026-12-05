@@ -59,8 +59,9 @@ estado de cuenta. Un estado de AMEX del 4 de agosto al 3 de septiembre es
 `main.beancount` es el único archivo que la app conoce por nombre. Para otro
 nombre, pon `LEDGER_MAIN_FILE` antes del primer arranque, que lo guarda en la
 base de datos. La app le agrega un `open` cuando das de alta
-una cuenta, y un `include` cuando procesa un estado de cuenta. Si el repo
-tiene un `account_opens.beancount`, los `open` van ahí.
+una cuenta o cuando abres una desde Revisar, y un `include` cuando procesa un
+estado de cuenta. Si el repo tiene un `account_opens.beancount`, los `open`
+van ahí.
 
 Los reportes leen el archivo principal con rustledger. Las transacciones
 sueltas, los precios y las aserciones de saldo pueden ir ahí o en archivos
