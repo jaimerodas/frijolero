@@ -50,7 +50,7 @@ The save (`POST /edit`):
 - `line` can point at any line of a transaction, and `LedgerEdit` walks back to its header. No `line` means the whole file.
 - If the block no longer matches the `original` that the form sent, the answer is 409. A job or a pull changed the file.
 - The save runs `Reports.check` before and after the write. It puts the file back and answers 422 only when the edit adds errors, counted by code and file. So a person can repair a ledger that has errors one edit at a time.
-- A clean check commits and pushes. A git failure is 502, and the file stays saved and committed locally.
+- A clean check commits and pushes. A git failure is 502, and the file stays saved and committed locally. In "Varios cambios" the save stops after the check, and the commit waits for "Guardar todo" (see `pending.md`).
 - The save holds the ledger's lock from its first check to the push.
 
 rledger prints real paths. `Reports.ledger_file` makes them relative to the real path of `LEDGER_DIR`, because `bin/dev` gets to the ledger through a symlink.

@@ -100,6 +100,19 @@ class LedgerLockTest < Minitest::Test
     @release&.call
   end
 
+  # git refuses to pull over the held saves of "Varios cambios", so the job commits them first.
+  def test_a_job_commits_the_held_saves_before_its_pull
+    Frijolero::App.repo.define_singleton_method(:commit) { |message| @order << [:commit, message] }
+    Frijolero::Pending.start
+    Frijolero::Pending.add('Edición AMEX 2507: 2025-07-01 OXXO')
+    queue_job
+
+    assert_equal 'ok', Frijolero::App.jobs.work_one.status
+    assert_equal [[:commit, 'Edición AMEX 2507: 2025-07-01 OXXO'], :pull, :put, :extract, :commit_and_push], @order
+    assert_empty Frijolero::Pending.messages
+    assert_predicate Frijolero::Pending, :on?
+  end
+
   def test_a_job_waits_for_the_lock_to_pull
     queue_job
 

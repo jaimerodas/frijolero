@@ -83,7 +83,7 @@ module Frijolero
 
       # The files are saved and committed either way: a failed push only says so.
       def push_review(label)
-        self.class.repo.commit_and_push("Revisión #{label}")
+        commit("Revisión #{label}")
         nil
       rescue LedgerRepo::Error => e
         e.message

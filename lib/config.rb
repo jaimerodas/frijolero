@@ -94,6 +94,9 @@ module Frijolero
 
       def incoming_dir = File.join(Ledger.current.dir, 'incoming')
 
+      # The held saves of "Varios cambios" (Pending). The mode is on while the file exists.
+      def pending_file = File.join(Ledger.current.dir, 'pending.jsonl')
+
       # The PDFs when S3 is not set (LocalPdfs).
       def pdfs_dir = File.join(Ledger.current.dir, 'pdfs')
 

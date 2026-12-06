@@ -107,7 +107,7 @@ module Frijolero
         Ledger.lock do
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, content.gsub("\r\n", "\n")) # a browser submits a textarea with CRLF
-          self.class.repo.commit_and_push(message)
+          commit(message)
         end
       end
     end

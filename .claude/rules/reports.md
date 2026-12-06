@@ -46,7 +46,7 @@ Each ledger is the data of its owner, so rledger runs only after `LedgerFiles.al
 - `?period=` is `all`, `2026`, `2026-T3` or `2026-09` (`Period`). Any other value means the current year. The balance sheet is a snapshot at the last day of the period, or today while the period runs.
 - `?sort=` orders the accounts under each parent by name or by one currency column (`App::REPORT_SORT`).
 - On a ledger with no entries, `Reports.first_date` is nil. The pages then show one sentence with the next step, over tables at zero.
-- "Actualizar" posts to `/ledger/pull`, pulls, and returns to the report.
+- "Actualizar" posts to `/ledger/pull`, pulls, and returns to the report. In "Varios cambios" it first commits the held saves, locally (`App.pull`, see `pending.md`).
 
 `report_query` builds every toolbar link. It keeps `mxn`, `chart` and `sort` on the page where they apply. It keeps the journal filter (`account`, `q`) only between journal pages, so a filter never gets into a report.
 

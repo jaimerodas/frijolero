@@ -75,6 +75,7 @@ The app keeps its copy in sync like this:
 - A rebase conflict aborts the rebase and raises. The commit stays local.
 - A clone with no remote (a setup on the laptop only) skips the pull and the push.
 - The "Actualizar" button on the report pages runs a pull.
+- In "Varios cambios", the saves of a person stay uncommitted in the clone until "Guardar todo".
 
 Layout of a ledger clone (`Config.ledger_dir`, the repo of the current ledger). `Config` derives each path from it:
 
@@ -103,6 +104,7 @@ On the volume (`DATA_DIR`, which is `/data` in production):
 - `frijolero.sqlite3`: the users, the ledgers, the sign-in and API tokens, the passkeys, and one usage row per model call. The schema is `db/*.sql`.
 - `ledgers/<id>/repo/`: the clone of each ledger.
 - `ledgers/<id>/jobs.jsonl`: the append-only job log of that ledger.
+- `ledgers/<id>/pending.jsonl`: the held saves of "Varios cambios". The mode is on while the file exists.
 - `ledgers/<id>/incoming/<token>/`: one directory for each upload, with `<original name>.pdf` and, after the classifier, `classification.json`. A successful job removes it.
 - `ledgers/<id>/suggestions/<Key> YYMM.json`: Revisar's guesses for one statement (see Revisar). The backup leaves them out, because they are made again by one click.
 - `ledgers/<id>/pdfs/`: the PDFs, when no bucket is set.
@@ -127,6 +129,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `revisar.md` | Statement page, Revisar, Guesses |
 | `rules-transfers.md` | Rules, Transfers |
 | `editors.md` | Editors, the edit dialog, Splits, "A missing account" |
+| `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
@@ -163,6 +166,7 @@ The trust boundaries. Read the file before you change one:
 - Paths in `App` stay plain (`/accounts/AMEX`). A link gets the prefix where it is written into HTML: `ledger_path('/accounts')` in a view, or in a helper that writes an `<a>`. `set :prefixed_redirects, true` adds it to every redirect. The JavaScript reads it from `<meta name="ledger-root">` in `_head.erb`. A value that comes back to the server and is compared with plain paths stays plain: the hidden `back` field and the `action` local of the editors. The static files and `/logout` stay outside the prefix.
 - The views are standalone ERB pages in Spanish, with no layout. Each page calls the `head` and `topbar` helpers.
 - `Ledger.lock(id)` is one reentrant lock per ledger. It covers each git operation and each write to the ledger's files: the job's pull, its writes and commit, the editor saves, the account forms, "Aplicar reglas", "Actualizar", and the reports from the include walk through rledger. It never covers a model call. A read of HEAD or of the origin needs no lock.
+- A save of a person ends in `App#commit`, and a pull goes through `App.pull`. In "Varios cambios" the first holds the commit, and the second commits the held saves before it pulls (`pending.md`).
 
 ## Git subprocesses
 

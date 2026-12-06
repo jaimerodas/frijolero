@@ -101,17 +101,30 @@ module Frijolero
       { date: date, subject: subject }
     end
 
-    # Pulls again between commit and push: the laptop may have pushed since the
-    # job's first pull, and the editors never pull at all.
-    # rubocop:disable-next Naming/PredicateMethod -- name is part of the package's public API
-    def commit_and_push(message)
+    # A commit, then `sync`. False when nothing changed.
+    def commit_and_push(message) = commit(message).tap { |made| sync if made }
+
+    # Every change of the clone as one local commit. False when nothing changed.
+    # rubocop:disable-next Naming/PredicateMethod -- it commits; the answer is for commit_and_push
+    def commit(message)
       git('add', '-A')
       return false unless staged_changes?
 
       git('commit', '-m', message)
+      true
+    end
+
+    # Pulls before the push: the laptop may have pushed since the job's first pull, and the
+    # editors never pull at all. It needs a clean clone, so it comes after a commit.
+    def sync
       pull
       git('push') if remote?
-      true
+    end
+
+    # Back to the last commit: every uncommitted change goes, and every new file.
+    def discard
+      git('reset', '-q', '--hard', 'HEAD')
+      git('clean', '-q', '-fd')
     end
 
     # A remote for a ledger that has none. If the push fails, the remote goes again:

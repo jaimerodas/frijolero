@@ -55,6 +55,39 @@ class LedgerRepoTest < Minitest::Test
     assert_equal 'sin remoto', run_git(local, 'log', '-1', '--format=%s').strip
   end
 
+  # "Varios cambios" commits before a pull, and pushes only at "Guardar todo".
+  def test_commit_stays_local_until_sync
+    File.write(File.join(@work, 'README'), "editado\n")
+    repo = Frijolero::LedgerRepo.new(dir: @work)
+
+    assert repo.commit('2 cambios')
+    assert_equal 'mensaje inicial', run_git(@origin, 'log', '-1', '--format=%s').strip
+
+    assert repo.sync
+    assert_equal '2 cambios', run_git(@origin, 'log', '-1', '--format=%s').strip
+  end
+
+  # Why Pending.flush runs before each pull.
+  def test_pull_refuses_uncommitted_changes
+    File.write(File.join(@work, 'README'), "editado\n")
+
+    error = assert_raises(Frijolero::LedgerRepo::Error) { Frijolero::LedgerRepo.new(dir: @work).pull }
+
+    assert_match(/unstaged changes/, error.message)
+  end
+
+  def test_discard_puts_each_file_back_and_removes_the_new_ones
+    File.write(File.join(@work, 'README'), "editado\n")
+    FileUtils.mkdir_p(File.join(@work, 'config', 'rules'))
+    File.write(File.join(@work, 'config', 'rules', 'AMEX.yaml'), "start_with: {}\n")
+
+    Frijolero::LedgerRepo.new(dir: @work).discard
+
+    assert_equal "hello\n", File.read(File.join(@work, 'README'))
+    refute_path_exists File.join(@work, 'config')
+    assert_empty run_git(@work, 'status', '--porcelain')
+  end
+
   def test_head_gives_the_date_and_subject_of_the_last_commit
     repo = Frijolero::LedgerRepo.new(dir: @work)
 

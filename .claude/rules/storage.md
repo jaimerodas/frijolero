@@ -20,5 +20,6 @@ paths:
   - `clone` and `add_remote` accept only `git@<host>:<path>` or `ssh://git@<host>/<path>`, with a host from `config/known_hosts`. This is the trust boundary. A local path or `file://` would clone the ledger of another user from the disk, and `ext::` or a leading `-` would run a command.
   - Every git call runs with `-c core.symlinks=false`, so no checkout or pull makes a symlink, in any ledger. The first ledger and a template ledger have no such line in their config. A symlink from the person's remote could otherwise point an editor's write at another ledger.
   - `clone` clones with `--no-checkout` and refuses a tree larger than 100 MB before it writes the files. A later pull has no size limit.
+  - `commit_and_push` is `commit`, every change of the clone as one local commit, and then `sync`, a pull with rebase and a push. "Varios cambios" uses the two apart, and `discard` to put the clone back at its last commit (see `pending.md`).
   - `keygen` makes an ed25519 key with `ssh-keygen`, and refuses to replace a key.
 - `DB` (`lib/db.rb`) is one SQLite connection behind a Monitor, which is reentrant, so a transaction can call `execute`. At boot, each `db/<n>_*.sql` above `PRAGMA user_version` runs in its own transaction. Money is an integer of micro-dollars, never a float.

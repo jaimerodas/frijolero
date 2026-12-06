@@ -72,7 +72,7 @@ A ready row that fails a check gets the reason in `classification.json` (`waits`
 
 ## Jobs (`app/jobs.rb`)
 
-Each ledger has its own `Jobs`: one `Queue`, one worker thread and its `jobs.jsonl`. So the jobs of one ledger run in order, and one ledger never waits for another. `Log.sink` is per thread, so two jobs at once keep their output apart. At boot, it marks the jobs left `running` or `queued` as failed. The job body is `repo.pull` under the ledger's lock, then `Statement#process`, whose block runs the cutoff day and `repo.commit_and_push("<Key> YYMM")` inside the lock of its writes, then the removal of the upload directory, then Revisar's guesses outside the lock (see Revisar). The body writes its output through `Log.sink`. The UI calls a job a "corrida".
+Each ledger has its own `Jobs`: one `Queue`, one worker thread and its `jobs.jsonl`. So the jobs of one ledger run in order, and one ledger never waits for another. `Log.sink` is per thread, so two jobs at once keep their output apart. At boot, it marks the jobs left `running` or `queued` as failed. The job body is `App.pull` under the ledger's lock (it first commits the held saves of "Varios cambios", see `pending.md`), then `Statement#process`, whose block runs the cutoff day and `repo.commit_and_push("<Key> YYMM")` inside the lock of its writes, then the removal of the upload directory, then Revisar's guesses outside the lock (see Revisar). The body writes its output through `Log.sink`. The UI calls a job a "corrida".
 
 A failed job shows "Reintentar" only when a model call can start (a key, and the owner under the cap) and `retryable_upload` is true:
 

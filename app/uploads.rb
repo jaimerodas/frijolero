@@ -319,7 +319,7 @@ module Frijolero
       end
 
       def process_statement(repo, statement, label, upload_dir, after)
-        Ledger.lock { repo.pull }
+        pull(repo)
         status = statement.process do
           after&.call
           repo.commit_and_push(label)

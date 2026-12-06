@@ -73,7 +73,9 @@ module Frijolero
         key = File.read("#{ledger.deploy_key}.pub").chomp if !origin && File.exist?(ledger.deploy_key)
         erb :ledger_settings, locals: { ledger: ledger, origin: origin, key: key, url: url, error: error }
       end
+    end
 
+    helpers do
       # The row, then the name as `option "title"` of the main file: a new name, or a main
       # file that may not have it. The row is the name, so it stays when git fails, and the
       # commit goes up with the next push.
@@ -89,6 +91,8 @@ module Frijolero
 
       def commit_title
         Ledger.lock do
+          # The row changed already, so this commit cannot wait with the held saves.
+          Pending.flush(self.class.repo)
           NewLedger.write_title(Config.main_file, Ledger.current.name)
           self.class.repo.commit_and_push('Nombre del ledger')
         end

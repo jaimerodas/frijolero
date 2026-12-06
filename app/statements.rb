@@ -149,7 +149,7 @@ module Frijolero
 
       stats = Ledger.lock do
         result = BeancountDetailer.new(beancount, rules).run
-        self.class.repo.commit_and_push("detail #{account} #{period}") if result[:detailed].positive?
+        commit("detail #{account} #{period}") if result[:detailed].positive?
         result
       end
       # Revisar while something is left, else Ver: an empty Revisar has nothing to do.

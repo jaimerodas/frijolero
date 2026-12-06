@@ -47,7 +47,7 @@ Revisar shows the unclassified rows of one statement as one form. A row is a tra
 
 Revisar is a mode. The month is plain text, with no menu and no arrows, so nothing leaves the form by accident. In the title row, "Sugerir cuentas" (see Guesses), "Aplicar reglas" and Cancelar (back to Ver) take the place of the toggle. "Aplicar reglas" shows only when the rules file exists. It returns to Revisar while rows are left, else to Ver.
 
-- One save applies every row, adds the new rules, and runs the account's rules, old and new, on the rows that the person did not fill. Then it runs one `Reports.check` (through `LedgerEdit`, on the whole file), one commit and one push, `Revisión <Key> YYMM`. On a scratch ledger with a local remote, a save takes 0.6 s.
+- One save applies every row, adds the new rules, and runs the account's rules, old and new, on the rows that the person did not fill. Then it runs one `Reports.check` (through `LedgerEdit`, on the whole file), one commit and one push, `Revisión <Key> YYMM`. In "Varios cambios" the commit waits (see `pending.md`). On a scratch ledger with a local remote, a save takes 0.6 s.
 - An empty field changes nothing. A row with no account stays unclassified, and the rules run on it.
 - The rules never run on a row that the person filled. The AMAZON rule has `narration: ''`, and `Rules.merge` drops only nil, so it would blank the narration that the person typed.
 - Regla adds a `start_with` entry with only the fields that the row gives (`RulesText.with_rule`). The pattern starts as the description cut at the RFC, the `/REF` or the amount in dollars (`StatementReview.pattern`), because these change with each charge. The pattern must be the start of the description, it must be new, and the rule needs a field.

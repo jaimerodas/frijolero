@@ -98,7 +98,8 @@ module Frijolero
       halt 404, 'No existe esa transacción'
     end
 
-    # The save writes the block, checks the whole ledger, and commits and pushes.
+    # The save writes the block, checks the whole ledger, and commits and pushes (or, in
+    # "Varios cambios", holds the commit).
     # A failed check is 422 with the errors as JSON, so the editor can mark the
     # lines; every other failure is plain text. The file is back as it was on
     # 422, and saved but only committed locally on 502. The lock keeps a job and a pull
@@ -108,7 +109,7 @@ module Frijolero
         edit = ledger_edit
         edited = edited_text.to_s
         text = opening(edit_opening(edited)) { edit.save(original: params[:original], edited: edited) }
-        self.class.repo.commit_and_push(edit.commit_message(original: params[:original], edited: text))
+        commit(edit.commit_message(original: params[:original], edited: text))
       end
       status 204
     rescue LedgerEdit::NotFound

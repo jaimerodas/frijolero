@@ -1,0 +1,40 @@
+<%# "Varios cambios" (app/pending.rb): the held saves and their two buttons, under the top bar of
+    every page while the mode is on. After "Guardar todo", one line says that it went up. %>
+<%
+  # A test that renders a view with no request has no params.
+  answer = params && params[:pending]
+%>
+<% if Frijolero::Pending.on? %>
+  <%
+    held = Frijolero::Pending.messages
+    back = h(pending_here)
+    failed = answer unless answer == 'ok'
+  %>
+  <aside class="held" aria-label="Varios cambios">
+    <% if failed %><p class="status failed" role="alert">Guardado en el servidor, pero no se pudo subir: <%= h(failed) %></p><% end %>
+    <% if held.empty? %>
+      <p><b>Varios cambios.</b> <% unless failed %>Nada pendiente: cada cambio que guardes espera aquí.<% end %></p>
+    <% else %>
+      <details>
+        <summary><b>Varios cambios.</b> <span class="status pending"><%= held.size == 1 ? '1 pendiente' : "#{held.size} pendientes" %></span></summary>
+        <ol><% held.each do |message| %><li><%= h(message.lines.first) %></li><% end %></ol>
+      </details>
+    <% end %>
+    <form method="post" action="<%= h(ledger_path('/pending/save')) %>">
+      <input type="hidden" name="back" value="<%= back %>">
+      <button type="submit"><%= failed ? 'Reintentar' : held.empty? ? 'Terminar' : 'Guardar todo' %></button>
+    </form>
+    <% unless held.empty? %>
+      <%# Descartar loses the changes, so it asks once more. A <details>, because not every page has a script. %>
+      <details class="ask">
+        <summary>Descartar</summary>
+        <form method="post" action="<%= h(ledger_path('/pending/discard')) %>">
+          <input type="hidden" name="back" value="<%= back %>">
+          ¿Descartar <%= held.size == 1 ? 'el cambio' : "los #{held.size} cambios" %>? <button type="submit">Sí, descartar</button>
+        </form>
+      </details>
+    <% end %>
+  </aside>
+<% elsif answer == 'ok' %>
+  <p class="held" role="status"><span class="status ok">Cambios guardados</span></p>
+<% end %>

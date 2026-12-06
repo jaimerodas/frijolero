@@ -52,6 +52,7 @@
         <div class="controls">
           <%# One yellow button a page: the editor has its own Guardar, so Revisar waits there. %>
           <% if pending.positive? && !editing %><a class="button primary" href="<%= base %>/review" aria-label="Revisar, <%= pending %> sin clasificar">Revisar<span class="tally"><%= pending %></span></a><% end %>
+          <% unless editing %><%= pending_switch %><% end %>
           <nav class="toggle" aria-label="Vistas">
             <a href="<%= base %>"<% unless editing %> aria-current="true"<% end %>>Ver</a>
             <a href="<%= base %>/beancount/edit"<% if editing %> aria-current="true"<% end %>>Editar</a>

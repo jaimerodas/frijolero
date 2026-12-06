@@ -25,6 +25,7 @@
           <input type="search" name="q" value="<%= h(params[:q]) %>" aria-label="Buscar" placeholder="Beneficiario o descripción">
           <button type="submit">Buscar</button>
         </form>
+        <%= pending_switch %>
       <% end %>
     </header>
     <% if chart %>
