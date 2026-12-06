@@ -43,8 +43,8 @@ module Frijolero
     end
 
     helpers do
-      # Fills `sum`, the headline of each entry: the matched postings in the
-      # report sign, computed once for the view and the sort.
+      # Fills `sum`, the headline of each entry: the matched postings in the sign of
+      # the journal (Reports.money_sign), computed once for the view and the sort.
       def journal_sums(rows, sign)
         rows.each do |tx|
           tx[:sum] = Hash.new(BigDecimal('0'))

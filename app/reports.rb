@@ -123,7 +123,7 @@ module Frijolero
       halt 404 unless account.match?(/\A[A-Za-z0-9:-]*\z/)
 
       today = Date.today
-      sign = Reports.sign(account)
+      sign = Reports.money_sign(account)
       begin
         first = self.class.reports.first_date
         period = report_period(first || today, today)

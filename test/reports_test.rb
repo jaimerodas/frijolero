@@ -197,6 +197,7 @@ class ReportsTest < Minitest::Test
     seen = journal_bql('', Date.new(2026, 8, 1), Date.new(2026, 8, 31))
 
     assert_includes seen, 'SELECT id, date, flag, payee, narration, filename, lineno, account,'
+    assert_includes seen, "ENTRY_META('source_desc') AS original WHERE"
   end
 
   def test_journal_index_text_clause_is_escaped_when_given
@@ -293,7 +294,7 @@ class ReportsTest < Minitest::Test
                   { id: 2, date: Date.new(2026, 8, 2), payee: nil, postings: [] }], index
   end
 
-  def test_journal_groups_rows_into_transactions_with_postings_in_ledger_order
+  def test_journal_groups_rows_into_transactions_with_the_matched_postings_first
     rows = with_rledger("cat #{fixture_path('report/journal.json')}") do
       Reports.journal('Expenses:Food', Date.new(2026, 8, 1), Date.new(2026, 8, 1))
     end
@@ -306,24 +307,63 @@ class ReportsTest < Minitest::Test
     assert_equal 'Uber Eats', first[:narration]
     assert_equal '/data/ledger/accounts/AMEX/AMEX 2607.beancount', first[:file]
     assert_equal 325, first[:line]
+    # The fixture's first transaction posts to the card first, so this only passes if the
+    # postings are reordered: the account of the page, then where the money went.
     assert_equal [
-      { account: 'Liabilities:Amex-Platinum', amount: { 'MXN' => BigDecimal('-500.58') }, matched: false },
-      { account: 'Expenses:Food:Delivery', amount: { 'MXN' => BigDecimal('500.58') }, matched: true }
+      { account: 'Expenses:Food:Delivery', amount: { 'MXN' => BigDecimal('500.58') }, matched: true },
+      { account: 'Liabilities:Amex-Platinum', amount: { 'MXN' => BigDecimal('-500.58') }, matched: false }
     ], first[:postings]
     assert_nil second[:payee]
   end
 
-  def test_journal_sorts_matched_postings_after_unmatched_ones
-    # The fixture's second transaction posts to Expenses:Food first, so this
-    # only passes if the postings are actually reordered, not just filtered.
+  def test_journal_keeps_matched_postings_before_unmatched_ones
     rows = with_rledger("cat #{fixture_path('report/journal.json')}") do
       Reports.journal('Expenses:Food', Date.new(2026, 8, 1), Date.new(2026, 8, 1))
     end
 
     assert_equal [
-      { account: 'Liabilities:Amex-Platinum', amount: { 'MXN' => BigDecimal('-2133.25') }, matched: false },
-      { account: 'Expenses:Food:Restaurants', amount: { 'MXN' => BigDecimal('2133.25') }, matched: true }
+      { account: 'Expenses:Food:Restaurants', amount: { 'MXN' => BigDecimal('2133.25') }, matched: true },
+      { account: 'Liabilities:Amex-Platinum', amount: { 'MXN' => BigDecimal('-2133.25') }, matched: false }
     ], rows.last[:postings]
+  end
+
+  # The bank's description, which a rule or an edit that replaces the narration keeps in source_desc.
+  def test_journal_carries_the_original_description_of_a_transaction_that_has_one
+    rows = with_rledger("cat #{fixture_path('report/journal.json')}") do
+      Reports.journal('Expenses:Food', Date.new(2026, 8, 1), Date.new(2026, 8, 1))
+    end
+
+    assert_equal(['UBER EATS HTTPS://HELP.UB', nil], rows.map { |row| row[:original] })
+  end
+
+  # Against the real binary: the fixture cannot show that rledger knows the function.
+  def test_rledger_gives_the_source_desc_of_a_transaction
+    with_ledger_dir do |dir|
+      File.write(File.join(dir, 'main.beancount'), <<~BEAN)
+        2026-01-01 open Liabilities:AMEX
+        2026-01-01 open Expenses:Food
+
+        2026-08-01 * "Uber" "Uber Eats"
+          source_desc: "UBER EATS HTTPS://HELP.UB"
+          Liabilities:AMEX  -85.00 MXN
+          Expenses:Food
+
+        2026-08-02 * "OXXO REFORMA"
+          Liabilities:AMEX  -40.00 MXN
+          Expenses:Food
+      BEAN
+      skip 'rledger not installed' unless system("command -v #{Frijolero::Config.rledger} > /dev/null 2>&1")
+
+      rows = Reports.journal('Expenses:Food', Date.new(2026, 8, 1), Date.new(2026, 8, 31), mxn: false)
+
+      assert_equal(['UBER EATS HTTPS://HELP.UB', nil], rows.sort_by { |row| row[:date] }.map { |row| row[:original] })
+    end
+  end
+
+  def test_money_sign_is_positive_when_the_net_worth_of_the_person_goes_up
+    assert_equal([1, 1, -1, -1, -1],
+                 %w[Assets:BBVA Liabilities:AMEX Expenses:Food Income:Salary Equity:Opening-Balances]
+                   .map { |account| Reports.money_sign(account) })
   end
 
   def test_journal_drops_a_transaction_with_no_matched_posting

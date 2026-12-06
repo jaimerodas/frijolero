@@ -58,4 +58,31 @@ class StatementRowsTest < Minitest::Test
       refute rows.last.key?(:shares)
     end
   end
+
+  # Ver lists each posting of the classification with its amount, in the sign of the file. A
+  # posting that the file leaves with no amount takes the rest, and nothing when it cannot be known.
+  def test_a_row_has_its_own_account_and_each_other_posting_with_its_amount
+    with_temp_dir do |dir|
+      path = File.join(dir, 'sample.beancount')
+      File.write(path, <<~BEANCOUNT)
+        2025-08-02 * "FARMACIA"
+          Liabilities:Amex  -850.00 MXN
+          Expenses:FIXME
+          Assets:Por-cobrar:Ana  330.00 MXN
+
+        2025-08-03 * "VIAJE"
+          Liabilities:Amex  -850.00 MXN
+          Expenses:Viajes  40.00 USD @ 17.00 MXN
+          Expenses:FIXME
+      BEANCOUNT
+
+      split, foreign = Frijolero::StatementRows.read(path, CONFIG)
+
+      assert_equal 'Liabilities:Amex', split[:source]
+      assert_equal([{ account: 'Expenses:FIXME', amount: BigDecimal('520'), currency: 'MXN' },
+                    { account: 'Assets:Por-cobrar:Ana', amount: BigDecimal('330'), currency: 'MXN' }], split[:postings])
+      assert_equal([{ account: 'Expenses:Viajes', amount: BigDecimal('40'), currency: 'USD' },
+                    { account: 'Expenses:FIXME', amount: nil, currency: 'MXN' }], foreign[:postings])
+    end
+  end
 end

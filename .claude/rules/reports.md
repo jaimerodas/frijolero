@@ -4,6 +4,7 @@ paths:
   - "app/charts.rb"
   - "app/errors.rb"
   - "app/sorting.rb"
+  - "app/rows.rb"
   - "lib/reports.rb"
   - "lib/period.rb"
   - "lib/ledger_files.rb"
@@ -11,6 +12,7 @@ paths:
   - "app/views/report_*.erb"
   - "app/views/_report_*.erb"
   - "app/views/journal.erb"
+  - "app/views/_txn.erb"
   - "app/views/errors.erb"
   - "app/views/_empty_ledger.erb"
   - "test/app/reports_test.rb"
@@ -53,12 +55,18 @@ Each ledger is the data of its owner, so rledger runs only after `LedgerFiles.al
 The journal lists the postings behind a report figure, and every amount on the two reports links to it. Its queries use the same date bounds and the same `CONVERT` as `income`, so the matched postings add up to the figure. A figure on the balance sheet is cumulative, so the journal shows its movements, not the figure.
 
 - `?account=` is a prefix: a parent means its subtree, and empty means every account. It must match `[A-Za-z0-9:-]*`, or the answer is 404. This is the trust boundary in front of the query.
+- The amount of a row is the sum of its matched postings in the sign of the person's money (`Reports.money_sign`): positive when the net worth goes up. Assets and Liabilities read as the ledger has them. Expenses, Income and Equity are flipped. So a charge is negative on its card and on its expense account, and income is positive. The total, the Saldo column and the amount sort use the same sign. Negative is orange and positive is green.
+- The total of an Expenses or a Liabilities journal is thus the figure of the report with the other sign. The reports keep the report sign (`Reports.sign`).
+- The postings inside a row and the balance rows keep the sign of the ledger, and have no color. They are the numbers of the file, and the edit dialog shows the same ones.
+- A row is `_txn.erb`, the same partial as on a statement (see `revisar.md`), with the helpers of `app/rows.rb`. Its postings start with the matched ones, muted: the account of the page, then where the money went.
+- `Reports.journal` also asks for `ENTRY_META('source_desc')`, the bank's description that a rule or an edit keeps when it replaces the narration. The row shows it under the postings. A transaction without it shows no such line, because its narration is that description.
+- In a row of a statement file, a narration that is still the bank's shows its RFC and /REF part small and muted (`split_description`). A row of another file shows its narration as it is, because a hand entry can have "; " in it.
 - `?q=` filters on payee or narration. `Reports.bql_text` escapes it and turns `'` into `.`, because a BQL string cannot escape a quote.
 - `Reports.journal_index` gives one light entry for each transaction. The count, the total, the sort and the charts read it. The page then fetches only its 200 transactions, whole, by `id` (`Reports.journal`).
 - The reason is memory. The full journal of every account left Puma at 124 MB, near the cap of 128 MiB at the time. With the index and pages of 200, the same requests end at 67 MB.
 - rledger numbers `id` in ledger order, so `[date, id]` keeps the entries of one day in file order.
 - With an account, a date sort and no `q`, the page also shows the balance assertions of the period (`Reports.balances`). One query has the account and the amount, the other has the location, and the code zips them. Balances stay out of the index, so the count, the total and the charts do not change.
-- On an Assets, Liabilities or Equity account, with a date sort and no `q`, each transaction also shows the balance after it, in the report sign (`journal_running`). The balance starts from `Reports.opening`, the same query as the Saldo chart, and runs over the whole index, so page 2 starts where page 1 ends. Newest first is date-asc reversed, also inside one day, so a row shows the same balance in both orders.
+- On an Assets, Liabilities or Equity account, with a date sort and no `q`, each transaction also shows the balance after it, in the sign of the rows (`journal_running`), so the Saldo of a card is negative. The balance starts from `Reports.opening`, the same query as the Saldo chart, and runs over the whole index, so page 2 starts where page 1 ends. Newest first is date-asc reversed, also inside one day, so a row shows the same balance in both orders.
 - A row inside the directive of a ledger error gets the red band and the error message.
 
 ## Charts (`app/charts.rb`, `public/charts.js`)
@@ -72,7 +80,9 @@ Ground rules:
 - Every color and font comes from `style.css`, never from attributes set in JavaScript. So dark mode and the palette hold.
 - There is no JavaScript test runner, on purpose. Rack tests cover the menu and the JSON, and a person compares the drawing with the page total.
 
-The journal of one account has four charts (`App::CHARTS`): Histograma, Saldo, Subcuentas and Contrapartes. `chart_options` offers Saldo for Assets, Liabilities and Equity, Histograma for the others, and a treemap only with two groups or more. Saldo is off while `q` is set, because the opening balance of a filtered subset means nothing. Saldo has its own query: `Reports.opening` sums the account before the period. Its last point in MXN mode equals the figure on the balance sheet for that period.
+The journal of one account has four charts (`App::CHARTS`): Histograma, Saldo, Subcuentas and Contrapartes. `chart_options` offers Saldo for Assets, Liabilities and Equity, Histograma for the others, and a treemap only with two groups or more. Saldo is off while `q` is set, because the opening balance of a filtered subset means nothing. Saldo has its own query: `Reports.opening` sums the account before the period. Its last point in MXN mode equals the figure on the balance sheet for that period, with the other sign for Liabilities.
+
+The balance line is the Saldo column as a drawing, so it has the sign of the rows. The other charts have the report sign (`chart_data`): a spend draws upward, and a treemap shows only the positive sums.
 
 In MXN mode, a histogram bar and the journal page that it links to can differ by a few pesos. `CONVERT` prices each period at its own closing date.
 

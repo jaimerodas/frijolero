@@ -22,10 +22,26 @@ module Frijolero
     def row(date, line, transaction, sources)
       source, others = split(transaction.postings, sources)
       amount, currency = amount_of(source, others)
-      { date: date, line: line, flag: transaction.flag, description: transaction.description, payee: transaction.payee,
-        narration: (transaction.narration if transaction.metadata.key?('source_desc')),
-        accounts: others.map { |p| p[:account] }, amount: amount, currency: currency,
-        **(amount && others.size > 1 ? { shares: shares(others, amount, currency) } : {}) }
+      shares = amount ? shares(others, amount, currency) : []
+      header(transaction).merge(
+        date: date, line: line, source: source[:account], amount: amount, currency: currency,
+        accounts: others.map { |p| p[:account] },
+        postings: others.zip(shares).map { |posting, share| posting(posting, share, currency) },
+        **(others.size > 1 && amount ? { shares: shares } : {})
+      )
+    end
+
+    # The narration counts only when it replaced the bank's description, which is then in source_desc.
+    def header(transaction)
+      { flag: transaction.flag, description: transaction.description, payee: transaction.payee,
+        narration: (transaction.narration if transaction.metadata.key?('source_desc')) }
+    end
+
+    # A posting of the classification with its amount in the ledger's sign: its own, or the
+    # opposite of its share of the row when the file leaves it out.
+    def posting(posting, share, currency)
+      { account: posting[:account], amount: posting[:amount] || share&.-@,
+        currency: posting[:currency] || currency }
     end
 
     # For a split: the part of the row's amount that each of `others` takes, in their order and in

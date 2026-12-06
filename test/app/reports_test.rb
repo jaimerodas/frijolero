@@ -73,11 +73,11 @@ class ReportsPageTest < Minitest::Test
     # Ids by position, as rledger numbers them in ledger order, so a test's copies stay distinct.
     def transactions(prefix)
       txns = @rows || JOURNAL.map { |tx| tx.merge(postings: postings_for(tx, prefix)) }
-                             .select { |tx| prefix.empty? || tx[:postings].last[:matched] }
+                             .select { |tx| prefix.empty? || tx[:postings].first[:matched] }
       txns.each_with_index.map { |tx, i| tx.merge(id: i) }
     end
 
-    # The balance before the period, in the ledger's sign: a card owes 250.
+    # The balance before the period, in the ledger's sign: a card owes 250, so it reads -250.
     def opening(prefix, from, to, mxn: true)
       @calls << [:opening, prefix, from, to, mxn]
       raise Frijolero::Reports::Error, opening_error if opening_error
@@ -97,9 +97,9 @@ class ReportsPageTest < Minitest::Test
       (@balance_rows || []).select { |b| matched?(b, prefix) }
     end
 
-    # The contract: matched postings flagged and sorted last.
+    # The contract: matched postings flagged and sorted first.
     def postings_for(txn, prefix)
-      txn[:postings].map { |p| p.merge(matched: matched?(p, prefix)) }.sort_by { |p| p[:matched] ? 1 : 0 }
+      txn[:postings].map { |p| p.merge(matched: matched?(p, prefix)) }.sort_by { |p| p[:matched] ? 0 : 1 }
     end
 
     def matched?(posting, prefix)
@@ -430,18 +430,74 @@ class ReportsPageTest < Minitest::Test
     assert_match(%r{<details>\s*<summary>.*Nómina.*</summary>\s*<ul class="postings">}m, last_response.body)
   end
 
-  def test_journal_lists_the_matched_postings_last_and_muted_with_the_ledger_sign
+  def test_journal_lists_the_matched_postings_first_and_muted_with_the_ledger_sign
     get '/journal', account: 'Income:Salary'
 
-    assert_match(/>Taxes<.*>Salary</m, last_response.body)
+    assert_match(/>Salary<.*>Taxes</m, last_response.body)
     assert_match(%r{class="matched"><code><a [^>]*>Income</a>:<wbr><a [^>]*>Salary</a></code><data value="-30000.0">},
                  last_response.body)
   end
 
-  def test_journal_headline_is_the_matched_sum_with_the_report_sign
+  # Positive when the person's net worth goes up: income is positive, and a charge is negative
+  # on its card and on its expense account. The color follows the sign.
+  def test_journal_headline_is_the_matched_sum_in_the_sign_of_the_persons_money
     get '/journal', account: 'Income:Salary'
+    assert_includes last_response.body,
+                    '<span class="sum"><data class="credit" value="30000.0">30,000.00 MXN</data></span>'
 
-    assert_includes last_response.body, '<span class="sum"><data value="30000.0">30,000.00 MXN</data></span>'
+    get '/journal', account: 'Liabilities:AMEX'
+    assert_includes last_response.body, '<span class="sum"><data class="debit" value="-150.0">-150.00 MXN</data></span>'
+
+    get '/journal', account: 'Expenses:Compras'
+    assert_includes last_response.body, '<span class="sum"><data class="debit" value="-150.0">-150.00 MXN</data></span>'
+
+    get '/journal', account: 'Assets:BBVA'
+    assert_includes last_response.body,
+                    '<span class="sum"><data class="credit" value="25000.0">25,000.00 MXN</data></span>'
+  end
+
+  # The postings are the ledger's own numbers: no color, and the sign of the file.
+  def test_journal_postings_have_no_color
+    get '/journal', account: 'Expenses:Compras'
+
+    assert_match(%r{class="matched"><code>.*?Compras</a></code><data value="150.0">150.00 MXN</data>},
+                 last_response.body)
+    assert_match(%r{<li><code>.*?AMEX</a></code><data value="-150.0">-150.00 MXN</data>}, last_response.body)
+  end
+
+  # The bank's description is under the postings only when a rule or an edit replaced the narration.
+  def test_journal_shows_the_original_description_under_the_postings_when_there_is_one
+    rows = @reports.journal('', nil, nil)
+    @reports.rows = [rows.first.merge(original: 'AMZN MKTP MX RFCANE140618P37 /REF1'), rows.last]
+    get '/journal'
+
+    body = last_response.body
+    assert_match(%r{</ul>\s*<p class="original">AMZN MKTP MX RFCANE140618P37 /REF1</p>}, body)
+    assert_equal 1, body.scan('class="original"').size
+  end
+
+  # A narration that is still the bank's shows whole, its RFC and /REF part muted. Only a row
+  # of a statement file is the bank's: a hand entry with "; " in it stays as it is.
+  def test_journal_mutes_the_tail_of_a_bank_narration_only_in_a_statement_file
+    rows = @reports.journal('', nil, nil)
+    @reports.rows = [rows.first.merge(narration: 'BAKERS DEL VALLE RFCPAB190328KM7 /REF03'),
+                     rows.last.merge(narration: 'Nómina; con bono')]
+    get '/journal'
+
+    body = last_response.body
+    assert_includes body, '<strong>AMAZON</strong>: BAKERS DEL VALLE <span class="tail">RFCPAB190328KM7 /REF03</span>'
+    assert_includes body, '<span class="line">Nómina; con bono <span class="flag">!</span></span>'
+    refute_includes body, 'class="original"'
+  end
+
+  def test_journal_marks_a_row_with_no_account_yet
+    rows = @reports.journal('', nil, nil)
+    fixme = rows.first[:postings].map { |p| p.merge(account: p[:account].sub('Expenses:Compras', 'Expenses:FIXME')) }
+    @reports.rows = [rows.first.merge(postings: fixme), rows.last]
+    get '/journal'
+
+    assert_equal 1, last_response.body.scan('<span class="status missing">sin clasificar</span>').size
+    refute_includes last_response.body, 'Hacer regla'
   end
 
   def test_journal_without_an_account_has_no_headline_and_no_total
@@ -477,8 +533,8 @@ class ReportsPageTest < Minitest::Test
   def test_journal_shows_the_movement_count_and_total_per_currency
     get '/journal', account: 'Expenses'
 
-    assert_includes last_response.body,
-                    '<span class="count">2 movimientos</span><data value="5150.0">5,150.00 MXN</data>'
+    assert_includes last_response.body, '<span class="count">2 movimientos</span>' \
+                                        '<data class="debit" value="-5150.0">-5,150.00 MXN</data>'
     assert_match(%r{<hgroup>\s*<h2 class="account">.*?</h2>\s*<p class="net">.*?</p>\s*</hgroup>\s*<form}m,
                  last_response.body)
   end
@@ -521,7 +577,7 @@ class ReportsPageTest < Minitest::Test
     get '/journal', account: 'Expenses', page: '2'
 
     assert_includes last_response.body, '<span class="count">450 movimientos</span>'
-    assert_includes last_response.body, '<data value="67500.0">67,500.00 MXN</data>'
+    assert_includes last_response.body, '<data class="debit" value="-67500.0">-67,500.00 MXN</data>'
   end
 
   def test_journal_chart_covers_every_page
@@ -639,8 +695,8 @@ class ReportsPageTest < Minitest::Test
                                amount: { 'MXN' => BigDecimal('99999') }, file: nil, line: nil }]
     get '/journal', account: 'Expenses'
 
-    assert_includes last_response.body,
-                    '<span class="count">2 movimientos</span><data value="5150.0">5,150.00 MXN</data>'
+    assert_includes last_response.body, '<span class="count">2 movimientos</span>' \
+                                        '<data class="debit" value="-5150.0">-5,150.00 MXN</data>'
   end
 
   # `count` rows, one per day from 2026-01-01: with 250, page 1 (desc) holds the 200
@@ -686,18 +742,18 @@ class ReportsPageTest < Minitest::Test
 
   def running(body) = body.scan(%r{<span class="running" data-label="Saldo"><data [^>]*>([^<]*)</data></span>}).flatten
 
-  # The fake opens AMEX at 250 owed, in the report sign: a debt reads positive.
-  def test_balance_column_adds_each_transaction_to_the_opening_in_the_report_sign
+  # The fake opens AMEX at 250 owed. A debt reads negative, as each charge does.
+  def test_balance_column_adds_each_transaction_to_the_opening_in_the_sign_of_the_rows
     amex_rows(3)
 
     get '/journal', account: 'Liabilities:AMEX'
-    assert_equal ['700.00 MXN', '550.00 MXN', '400.00 MXN'], running(last_response.body)
+    assert_equal ['-700.00 MXN', '-550.00 MXN', '-400.00 MXN'], running(last_response.body)
     assert_includes last_response.body, '<span class="running">Saldo</span>'
     # One grid for the header and the rows, so the columns fit the widest figure.
     assert_match %r{<div class="with-running">\s*<p class="order">.*</ol>\s*</div>}m, last_response.body
 
     get '/journal', account: 'Liabilities:AMEX', sort: 'date-asc'
-    assert_equal ['400.00 MXN', '550.00 MXN', '700.00 MXN'], running(last_response.body)
+    assert_equal ['-400.00 MXN', '-550.00 MXN', '-700.00 MXN'], running(last_response.body)
   end
 
   # Page 2 holds the 50 oldest, so its top row is the 50th compra.
@@ -705,7 +761,7 @@ class ReportsPageTest < Minitest::Test
     amex_rows(250)
     get '/journal', account: 'Liabilities:AMEX', page: '2'
 
-    assert_equal '7,750.00 MXN', running(last_response.body).first
+    assert_equal '-7,750.00 MXN', running(last_response.body).first
   end
 
   def test_balance_column_is_absent_off_the_balance_sheet_with_a_search_or_with_an_amount_sort
@@ -771,13 +827,14 @@ class ReportsPageTest < Minitest::Test
     assert_equal %w[compra Nómina chicle segunda], order_of(last_response.body)
   end
 
+  # A spend is negative, so the largest spend is the lowest amount.
   def test_journal_sorts_by_the_headline_sum_of_an_account
     journal_rows_with_chicle
     get '/journal', account: 'Expenses', sort: 'amount-desc'
-    assert_equal %w[Nómina compra chicle segunda], order_of(last_response.body)
+    assert_equal %w[chicle compra Nómina segunda], order_of(last_response.body)
 
     get '/journal', account: 'Expenses', sort: 'amount-asc'
-    assert_equal %w[chicle compra Nómina segunda], order_of(last_response.body)
+    assert_equal %w[Nómina compra chicle segunda], order_of(last_response.body)
   end
 
   def test_journal_unknown_sort_and_amount_sort_without_an_account_fall_back_to_newest_first
@@ -890,14 +947,23 @@ class ReportsPageTest < Minitest::Test
     refute_includes body, 'chart-data'
   end
 
-  def test_chart_embeds_the_opening_balance_in_the_report_sign_for_the_balance_line
+  # The other charts keep the report sign, so a spend draws upward while its row reads negative.
+  def test_histogram_keeps_the_report_sign
+    get '/journal', account: 'Expenses:Compras', period: '2026-07', chart: 'history'
+
+    assert_includes last_response.body, '"currency":"MXN","amount":150.0,"account":"Expenses:Compras"'
+    assert_includes last_response.body, '<data class="debit" value="-150.0">-150.00 MXN</data>'
+  end
+
+  # The balance line is the Saldo column drawn: the same sign, so a debt runs under zero.
+  def test_chart_embeds_the_opening_balance_in_the_sign_of_the_rows_for_the_balance_line
     get '/journal', account: 'Liabilities:AMEX', period: '2026-07', chart: 'balance'
     body = last_response.body
 
     assert_includes body, '<option value="balance" selected>Saldo</option>'
     assert_includes body, '"chart":"balance","period":{"from":"2026-07-01","to":"2026-07-31","resolution":"month"},' \
-                          '"postings":[{"date":"2026-07-05","currency":"MXN","amount":150.0,' \
-                          '"account":"Liabilities:AMEX","payee":"AMAZON"}],"opening":{"MXN":250.0}}</script>'
+                          '"postings":[{"date":"2026-07-05","currency":"MXN","amount":-150.0,' \
+                          '"account":"Liabilities:AMEX","payee":"AMAZON"}],"opening":{"MXN":-250.0}}</script>'
     assert_includes @reports.calls, [:opening, 'Liabilities:AMEX', Date.new(2026, 7, 1), Date.new(2026, 7, 31), true]
 
     get '/journal', account: 'Liabilities:AMEX', period: '2026-07', chart: 'balance', mxn: '0'

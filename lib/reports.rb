@@ -63,7 +63,7 @@ module Frijolero
 
     # One entry per transaction with a posting under `prefix` ('' keeps every
     # transaction, every posting unmatched), each with all of its postings,
-    # unmatched ones first.
+    # matched ones first.
     # `ids` limits it to those transactions, the journal's page, which the
     # index already filtered by text; [] runs no query.
     def journal(prefix, from, to, mxn: true, ids: nil)
@@ -113,8 +113,8 @@ module Frijolero
     # No account clause: a transaction's other postings are needed too, so the
     # prefix filter runs in Ruby once the rows are grouped.
     def journal_query(from, to, mxn:)
-      "SELECT id, date, flag, payee, narration, filename, lineno, account, #{journal_amount(to, mxn)} AS amount " \
-        "WHERE #{journal_where(from, to, nil)}"
+      "SELECT id, date, flag, payee, narration, filename, lineno, account, #{journal_amount(to, mxn)} AS amount, " \
+        "ENTRY_META('source_desc') AS original WHERE #{journal_where(from, to, nil)}"
     end
 
     def journal_amount(to, mxn) = mxn ? "CONVERT(position, 'MXN', #{to.iso8601})" : 'position'
@@ -127,9 +127,10 @@ module Frijolero
 
     # A journal row in column order (`table` flattens either shape).
     # `lineno` is the posting's line; LedgerEdit walks back from it to the header.
+    # `original` is the bank's description, which a rule or an edit that replaces the narration keeps.
     def journal_row(row)
-      id, date, flag, payee, narration, file, line, account, amount_value = row
-      { id: id, date: Date.iso8601(date), flag: flag, payee: payee, narration: narration,
+      id, date, flag, payee, narration, file, line, account, amount_value, original = row
+      { id: id, date: Date.iso8601(date), flag: flag, payee: payee, narration: narration, original: original,
         file: ledger_file(file), line: line, account: account, amount: amount(amount_value) }
     end
 
@@ -140,7 +141,7 @@ module Frijolero
     end
 
     # One transaction from its grouped rows, or nil when none of its postings
-    # match `prefix`. Matched postings sort after unmatched ones.
+    # match `prefix`. Matched postings sort before unmatched ones: the account of the page, then where it went.
     def journal_transaction(prefix, rows)
       postings = rows.map do |r|
         { account: r[:account], amount: r[:amount], matched: journal_matches?(prefix, r[:account]) }
@@ -148,7 +149,8 @@ module Frijolero
       return nil unless prefix.empty? || postings.any? { |p| p[:matched] }
 
       matched, unmatched = postings.partition { |p| p[:matched] }
-      rows.first.slice(:id, :date, :flag, :payee, :narration, :file, :line).merge(postings: unmatched + matched)
+      rows.first.slice(:id, :date, :flag, :payee, :narration, :original, :file, :line)
+          .merge(postings: matched + unmatched)
     end
 
     # The account itself or anything under it. '' matches nothing: Expenses:Foo never covers Expenses:Food.
@@ -317,6 +319,11 @@ module Frijolero
 
     # The report sign: a credit account reads positive on the page.
     def sign(account) = account.start_with?('Income', 'Liabilities', 'Equity') ? -1 : 1
+
+    # The sign of a journal row: positive when the person's net worth goes up. Assets and
+    # Liabilities already read so in the ledger. So a charge is negative on its card and
+    # on its expense account, and income is positive.
+    def money_sign(account) = account.start_with?('Assets', 'Liabilities') ? 1 : -1
 
     def subtotals(flat)
       sums = Hash.new { |h, k| h[k] = Hash.new(BigDecimal('0')) }

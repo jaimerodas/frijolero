@@ -46,15 +46,17 @@ module Frijolero
       end
 
       # What charts.js draws: the chart, the period as drawn (a running one ends
-      # today) and the matched postings, one per currency amount, already in the
-      # report sign, with the account and the payee for the treemaps.
+      # today) and the matched postings, one per currency amount, with the account
+      # and the payee for the treemaps. The balance line is the Saldo column drawn, so
+      # it has the sign of the rows. The other charts have the report sign: a spend draws upward.
       def chart_data(rows, period, today, sign, name)
+        sign = Reports.sign(params[:account].to_s) unless name == 'balance'
         { chart: name,
           period: { from: period.from.iso8601, to: [period.to, today].min.iso8601, resolution: period.resolution },
           postings: rows.flat_map { |tx| chart_postings(tx, sign) } }
       end
 
-      # The balance line also gets the opening balance, in the same sign, so it
+      # The balance line also gets the opening balance, in the sign of the rows, so it
       # starts where the period does. Nothing for the other charts.
       def chart_opening(opening, sign)
         opening ? { opening: opening.transform_values { |n| (n * sign).to_f } } : {}
@@ -88,7 +90,7 @@ module Frijolero
 
       # `running` on every entry of the index, not just the page's, so a later page picks up
       # where the one before it ends: the opening plus each entry, oldest first, in the
-      # report sign and in the currencies the entry moves.
+      # sign of the rows and in the currencies the entry moves.
       def journal_running(index, opening, sign)
         balance = opening.transform_values { |n| n * sign }
         (journal_sort == 'date-desc' ? index.reverse : index).each do |tx|

@@ -65,18 +65,86 @@ class StatementsTest < Minitest::Test
     # The debit and credit sums close the list.
     assert_match(%r{</ol>\s*<p class="totals"><span class="count">2 cargos</span>}, last_response.body)
     assert_includes last_response.body, '2 cargos</span><data class="debit" value="-150.0">-150.00 MXN'
-    assert_includes last_response.body, '1 abono</span><data class="credit" value="75.0">+75.00 MXN'
+    assert_includes last_response.body, '1 abono</span><data class="credit" value="75.0">75.00 MXN'
     assert_includes last_response.body, 'aria-label="Revisar, 1 sin clasificar"'
     assert_equal 1, last_response.body.scan('Hacer regla').size
     assert_includes last_response.body, 'value="SIN CLASIFICAR"'
     assert_includes last_response.body, 'value="-100.0"'
-    assert_includes last_response.body, 'YA CLASIFICADA'
-    assert_includes last_response.body, '<span>Comida</span>'
-    assert_includes last_response.body, '<span class="note">Tacos</span>'
-    assert_includes last_response.body, '<code>Expenses:Food</code>'
+    assert_includes last_response.body, '<span class="line"><strong>Comida</strong>: Tacos</span>'
+    assert_includes last_response.body, '<code>Expenses:<wbr>Food</code>'
 
     get '/accounts/AMEX/2508/beancount/edit'
     assert_includes last_response.body, '<span class="bc-account bc-fixme">Expenses:FIXME</span>'
+  end
+
+  STATEMENT_ROWS = <<~BEAN
+    2025-08-01 * "OXXO REFORMA RFCCCO8605231N4 /REF01"
+      Liabilities:Amex  -100.00 MXN
+      Expenses:FIXME
+
+    2025-08-02 * "Comida" "Tacos"
+      source_desc: "TAQUERIA EL GUERO RFCTGU010101AAA"
+      Liabilities:Amex  -50.00 MXN
+      Expenses:Food
+
+    2025-08-03 * "PAGO"
+      Liabilities:Amex  75.00 MXN
+      Assets:BBVA
+  BEAN
+
+  def statement_row(body, word)
+    body.scan(%r{<li class="txn.*?</li>\s*(?=<li class="txn|</ol>)}m).find { |li| li.include?(word) }
+  end
+
+  # The row of the journal, open: the statement's own account first, with the amount of the row
+  # in its color, then where the money went, each with its amount in the ledger's sign.
+  def test_ver_shows_each_movement_as_an_open_row_with_its_own_account_first
+    write_statement('AMEX', '2508', json: {}, beancount: STATEMENT_ROWS)
+    get '/accounts/AMEX/2508'
+
+    assert_includes last_response.body, '<ol class="ledger statement">'
+    row = statement_row(last_response.body, 'Tacos').gsub(/\s+/, ' ')
+    assert_includes row, '<details open>'
+    assert_includes row, '<span class="sum"><data class="debit" value="-50.0">-50.00 MXN</data></span>'
+    assert_includes row, '<ul class="postings"> ' \
+                         '<li class="source"><code>Liabilities:<wbr>Amex</code>' \
+                         '<data class="debit" value="-50.0">-50.00 MXN</data></li> ' \
+                         '<li><code>Expenses:<wbr>Food</code><data value="50.0">50.00 MXN</data></li> </ul>'
+    pago = statement_row(last_response.body, 'PAGO').gsub(/\s+/, ' ')
+    assert_includes pago, '<li class="source"><code>Liabilities:<wbr>Amex</code>' \
+                          '<data class="credit" value="75.0">75.00 MXN</data></li>'
+    assert_includes pago, '<li><code>Assets:<wbr>BBVA</code><data value="-75.0">-75.00 MXN</data></li>'
+  end
+
+  # The bank's description goes under the postings only when the narration replaced it. A narration
+  # that is still the bank's shows whole in the headline, its RFC and /REF part muted.
+  def test_ver_shows_the_original_description_only_when_the_narration_replaced_it
+    write_statement('AMEX', '2508', json: {}, beancount: STATEMENT_ROWS)
+    get '/accounts/AMEX/2508'
+
+    body = last_response.body
+    assert_match(%r{</ul>\s*<p class="original">TAQUERIA EL GUERO RFCTGU010101AAA</p>},
+                 statement_row(body, 'Tacos'))
+    assert_equal 1, body.scan('class="original"').size
+    assert_includes statement_row(body, 'OXXO'),
+                    '<span class="line">OXXO REFORMA <span class="tail">RFCCCO8605231N4 /REF01</span> ' \
+                    '<span class="status missing">sin clasificar</span></span>'
+    assert_includes statement_row(body, 'PAGO'), '<span class="line">PAGO</span>'
+  end
+
+  # "Hacer regla" is inside the row that has no account yet, and only there.
+  def test_ver_offers_hacer_regla_inside_the_unclassified_row
+    write_statement('AMEX', '2508', json: {}, beancount: STATEMENT_ROWS)
+    get '/accounts/AMEX/2508', {}, 'SCRIPT_NAME' => LEDGER_ROOT
+
+    row = statement_row(last_response.body, 'OXXO').gsub(/\s+/, ' ')
+    assert_includes row, %(<form method="post" action="#{LEDGER_ROOT}/accounts/AMEX/rules/from"> ) +
+                         '<input type="hidden" name="description" value="OXXO REFORMA RFCCCO8605231N4 /REF01"> ' \
+                         '<input type="hidden" name="amount" value="-100.0"> ' \
+                         '<input type="hidden" name="back" value="/accounts/AMEX/2508"> ' \
+                         '<button type="submit">Hacer regla</button>'
+    assert_equal 1, last_response.body.scan('Hacer regla').size
+    assert_ledger_links last_response.body
   end
 
   # One row: the account and the month are the title, then Revisar with its count and the toggle of the views.
@@ -202,11 +270,12 @@ class StatementsTest < Minitest::Test
 
     get '/accounts/AMEX/2508'
 
-    assert_equal 3, last_response.body.scan('<span class="status missing">sin clasificar</span>').size
+    assert_equal 1, last_response.body.scan('<span class="status missing">sin clasificar</span>').size
+    assert_equal 3, last_response.body.scan('<code>Expenses:<wbr>FIXME</code>').size
     refute_includes last_response.body, '/review'
   end
 
-  # A split made with Dividir: each account with what it takes, in the sign of the row.
+  # A split made with Dividir: each account with what it takes, as the ledger has it.
   def test_ver_shows_what_each_account_of_a_split_takes
     write_statement('AMEX', '2508', json: {}, beancount: <<~BEAN)
       2025-08-01 * "FARMACIA"
@@ -223,10 +292,10 @@ class StatementsTest < Minitest::Test
 
     body = last_response.body.gsub(/\s+/, ' ')
     assert_includes body, '<span class="status missing">sin clasificar</span>'
-    assert_includes body, '<data class="debit" value="-520.0">-520.00</data></span>'
-    assert_includes body, '<span class="share"> <code>Assets:Por-cobrar:Ana</code> ' \
-                          '<data class="debit" value="-330.0">-330.00</data></span>'
-    assert_equal 2, body.scan('class="share"').size
+    assert_includes body, '<li><code>Expenses:<wbr>FIXME</code><data value="520.0">520.00 MXN</data></li> ' \
+                          '<li><code>Assets:<wbr>Por-cobrar:<wbr>Ana</code><data value="330.0">330.00 MXN</data></li>'
+    # A posting with no amount in the file takes the rest of the row.
+    assert_includes body, '<li><code>Expenses:<wbr>Food</code><data value="100.0">100.00 MXN</data></li>'
   end
 
   def test_account_with_a_space_in_the_url

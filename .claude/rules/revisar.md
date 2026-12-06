@@ -3,6 +3,7 @@ paths:
   - "app/statements.rb"
   - "app/review.rb"
   - "app/suggest.rb"
+  - "app/rows.rb"
   - "lib/statement_rows.rb"
   - "lib/statement_review.rb"
   - "lib/review_row.rb"
@@ -10,6 +11,7 @@ paths:
   - "prompts/suggest/**/*"
   - "public/reports.js"
   - "app/views/statement.erb"
+  - "app/views/_txn.erb"
   - "app/views/_review_part.erb"
   - "test/app/statements_test.rb"
   - "test/app/review_test.rb"
@@ -28,7 +30,12 @@ The page reads the `.beancount` file, not the JSON. The JSON is fixed at job tim
 - Ver, Revisar and Editar are three views, each at its own URL. The server renders only the current view.
 - Revisar shows only while a row has exactly one `Expenses:FIXME`, the rows that Revisar can take. A split with several FIXME postings is a hand edit, in Editar.
 - Editar opens the editor at once. Its Cancelar and a save go back to Ver. The month and the arrows keep the person in Editar, and they leave an unsaved edit without a warning.
-- A row with a split shows each account with what it takes of the row's amount, in the sign of the row, so the parts add up to it (`StatementRows.shares`).
+- Ver shows each movement as the row of the journal (`_txn.erb`, `app/rows.rb`), with each row open. The headline is the payee and the narration. Inside is one line for each posting, with its amount in the sign of the ledger, so a split needs nothing more (`StatementRows.posting` gives the amount that the file leaves out).
+- The first posting is the statement's own account, with the amount of the row in its color: orange for a charge, green for a payment. While a row is open, the headline hides its amount (CSS), so the number shows once. A folded row shows it on the headline.
+- The bank's description shows under the postings only when the transaction has `source_desc`. A narration that is still the bank's shows whole in the headline, with its RFC and /REF part small and muted.
+- A row with an `Expenses:FIXME` posting says "sin clasificar" on its headline and has one "Hacer regla" inside.
+- An amount has no `+`. The minus sign and the color say which side it is.
+- Revisar keeps its own row, with the bank's description as the headline, because the person classifies from it. A split row there shows each account with what it takes of the row's amount, in the sign of the row (`StatementRows.shares`).
 - The date of a movement opens the edit dialog on that transaction (see Editors). So a person can classify one movement without a rule.
 - `beancount_html` colors the text with one regex over the escaped text. A line that matches nothing stays plain, so a hand edit never breaks the page. There is no highlighting library.
 

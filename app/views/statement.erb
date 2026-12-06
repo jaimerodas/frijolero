@@ -3,7 +3,7 @@
   index = periods.index(period)
   prev_period = periods[index - 1] if index.positive?
   next_period = periods[index + 1]
-  # The links carry the ledger's prefix; the hidden `back` of "Hacer regla" stays plain for back_path.
+  # The links carry the ledger's prefix.
   root = ledger_path("/accounts/#{account_path}")
   base = "#{root}/#{period}"
   editing = view == :beancount
@@ -68,42 +68,12 @@
 
     <% if rows && view == :entries %>
       <section id="entries">
-        <ol class="ledger">
-          <% rows.each do |tx| %>
-            <% merchant, tail = split_description(tx[:description]) %>
-            <li>
-              <%# The date opens the same edit dialog the journal uses, for a one-off hand edit. %>
-              <time datetime="<%= h(tx[:date]) %>"><button type="button" class="edit" data-file="<%= h(file) %>" data-line="<%= tx[:line] %>"><%= h(tx[:date]) %></button></time>
-              <div class="entry">
-                <div><%= h(merchant) %><% if tx[:flag] == '!' %> <span class="flag">!</span><% end %></div>
-                <% if tail %><div class="tail"><%= h(tail) %></div><% end %>
-                <div class="posting">
-                  <% if tx[:payee] %><span><%= h(tx[:payee]) %></span><% end %>
-                  <% if tx[:narration] %><span class="note"><%= h(tx[:narration]) %></span><% end %>
-                  <% tx[:accounts].each_with_index do |name, i| %>
-                    <%# In a split, what this account takes of the row's amount. %>
-                    <% share = tx[:shares]&.at(i) %>
-                    <% if share %><span class="share"><% end %>
-                    <% if name == 'Expenses:FIXME' %>
-                      <span class="status missing">sin clasificar</span>
-                      <form method="post" action="<%= root %>/rules/from">
-                        <input type="hidden" name="description" value="<%= h(tx[:description]) %>">
-                        <input type="hidden" name="amount" value="<%= h(tx[:amount]&.to_s('F')) %>">
-                        <input type="hidden" name="back" value="/accounts/<%= account_path %>/<%= h(period) %>">
-                        <button type="submit">Hacer regla</button>
-                      </form>
-                    <% else %>
-                      <code><%= h(name) %></code>
-                    <% end %>
-                    <% if share %><data class="<%= share.negative? ? 'debit' : 'credit' %>" value="<%= h(share.to_s('F')) %>"><%= money(share) %></data></span><% end %>
-                  <% end %>
-                </div>
-              </div>
-              <data class="<%= tx[:amount]&.negative? ? 'debit' : 'credit' %>" value="<%= h(tx[:amount]&.to_s('F')) %>"><%= money(tx[:amount]) %> <%= h(tx[:currency]) %></data>
-            </li>
-          <% end %>
+        <%# The same row as the journal, open. The hidden `back` of "Hacer regla" stays plain for back_path. %>
+        <% rule = { action: "#{root}/rules/from", back: "/accounts/#{account_path}/#{period}" } %>
+        <ol class="ledger statement">
+          <% rows.each do |tx| %><%= txn(statement_txn(tx, file, rule)) %><% end %>
         </ol>
-        <% unless totals.empty? %><p class="totals"><% totals.each do |currency, sides| %><% sides.zip(%w[cargo abono], %w[debit credit]).each do |(count, sum), noun, side| %><% next if count.zero? %><span class="count"><%= thousands(count) %> <%= noun %><%= 's' unless count == 1 %></span><data class="<%= side %>" value="<%= sum.to_s('F') %>"><%= money(sum) %> <%= h(currency) %></data><% end %><% end %></p><% end %>
+        <% unless totals.empty? %><p class="totals"><% totals.each do |currency, sides| %><% sides.zip(%w[cargo abono], %w[debit credit]).each do |(count, sum), noun, side| %><% next if count.zero? %><span class="count"><%= thousands(count) %> <%= noun %><%= 's' unless count == 1 %></span><data class="<%= side %>" value="<%= sum.to_s('F') %>"><%= datum(sum) %> <%= h(currency) %></data><% end %><% end %></p><% end %>
       </section>
       <%= erb :_edit_dialog, layout: false %>
     <% elsif rows && view == :review %>
@@ -142,7 +112,7 @@
                   <%# A row that a split left with a part to classify: the parts that have an account, and what is left. %>
                   <% if tx[:shares] %>
                     <div class="posting">
-                      <% tx[:accounts].zip(tx[:shares]).each do |name, share| %><span class="share"><% if name == 'Expenses:FIXME' %><span class="status missing">sin clasificar</span><% else %><code><%= h(name) %></code><% end %><% if share %><data class="<%= share.negative? ? 'debit' : 'credit' %>" value="<%= h(share.to_s('F')) %>"><%= money(share) %></data><% end %></span><% end %>
+                      <% tx[:accounts].zip(tx[:shares]).each do |name, share| %><span class="share"><% if name == 'Expenses:FIXME' %><span class="status missing">sin clasificar</span><% else %><code><%= h(name) %></code><% end %><% if share %><data class="<%= share.negative? ? 'debit' : 'credit' %>" value="<%= h(share.to_s('F')) %>"><%= datum(share) %></data><% end %></span><% end %>
                     </div>
                   <% end %>
                   <div class="fields">
@@ -167,7 +137,7 @@
                   <%# A second save, which also opens the account that the row names. %>
                   <% if (missing = review[:open][line]) %><button type="submit" name="open[]" value="<%= h(missing) %>" data-busy="Abriendo…">Abrir la cuenta y guardar</button><% end %>
                 </div>
-                <data class="<%= tx[:amount]&.negative? ? 'debit' : 'credit' %>" value="<%= h(tx[:amount]&.to_s('F')) %>"><%= money(tx[:amount]) %> <%= h(tx[:currency]) %></data>
+                <data class="<%= tx[:amount]&.negative? ? 'debit' : 'credit' %>" value="<%= h(tx[:amount]&.to_s('F')) %>"><%= datum(tx[:amount]) %> <%= h(tx[:currency]) %></data>
               </li>
             <% end %>
           </ol>
