@@ -59,6 +59,10 @@ class PendingRoutesTest < Minitest::Test
   def subjects(dir) = run_git(dir, 'log', '--format=%s').lines(chomp: true)
   def dirty = run_git(@dir, 'status', '--porcelain')
 
+  # The switch is an icon with no words, so its name is in the label. The bar shows the same
+  # icon next to the name.
+  SWITCH = '<button type="submit" class="square" aria-label="Varios cambios" title="Varios cambios"><svg class="icon"'
+
   def test_the_switch_turns_the_mode_on_and_returns_to_the_page
     post '/pending', back: '/journal?account=Expenses&period=2026'
 
@@ -204,12 +208,13 @@ class PendingRoutesTest < Minitest::Test
   def test_the_switch_shows_on_the_journal_until_the_mode_is_on
     get '/journal?period=2026'
 
-    assert_includes last_response.body, '<button type="submit">Varios cambios</button>'
+    assert_includes last_response.body, SWITCH
 
     post '/pending'
     get '/journal?period=2026'
 
-    refute_includes last_response.body, '<button type="submit">Varios cambios</button>'
+    refute_includes last_response.body, SWITCH
+    assert_includes last_response.body, '</svg> <b>Varios cambios.</b>'
     assert_includes last_response.body, 'Nada pendiente: cada cambio que guardes espera aquí.'
   end
 end

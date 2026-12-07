@@ -8,6 +8,11 @@ module Frijolero
     # A plain path of this ledger: one slash first, so the redirect stays on this host.
     PENDING_BACK = %r{\A/(?![/\\])[^\\[:cntrl:]]*\z}
 
+    # The mark of the mode, on its switch and in its bar: `list-plus` of Lucide (lucide.dev,
+    # ISC license).
+    PENDING_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' \
+                   '<path d="M16 5H3M11 12H3M16 19H3M18 9v6M21 12h-6"/></svg>'
+
     # A pull, after a commit of the held saves: git refuses to pull over uncommitted changes.
     # The job's first step, and Actualizar.
     def self.pull(repo = self.repo)
@@ -42,14 +47,15 @@ module Frijolero
         "#{back}#{back.include?('?') ? '&' : '?'}pending=#{Rack::Utils.escape(result)}"
       end
 
-      # The button that turns the mode on, for the pages with an edit dialog.
+      # The button that turns the mode on, for the pages with an edit dialog. An icon with no
+      # words, so the label and the tooltip have its name.
       def pending_switch
         return '' if Pending.on?
 
         <<~HTML
           <form method="post" action="#{h(ledger_path('/pending'))}">
             <input type="hidden" name="back" value="#{h(pending_here)}">
-            <button type="submit">Varios cambios</button>
+            <button type="submit" class="square" aria-label="Varios cambios" title="Varios cambios">#{PENDING_ICON}</button>
           </form>
         HTML
       end

@@ -13,10 +13,10 @@
   <aside class="held" aria-label="Varios cambios">
     <% if failed %><p class="status failed" role="alert">Guardado en el servidor, pero no se pudo subir: <%= h(failed) %></p><% end %>
     <% if held.empty? %>
-      <p><b>Varios cambios.</b> <% unless failed %>Nada pendiente: cada cambio que guardes espera aquí.<% end %></p>
+      <p><%= Frijolero::App::PENDING_ICON %> <b>Varios cambios.</b> <% unless failed %>Nada pendiente: cada cambio que guardes espera aquí.<% end %></p>
     <% else %>
       <details>
-        <summary><b>Varios cambios.</b> <span class="status pending"><%= held.size == 1 ? '1 pendiente' : "#{held.size} pendientes" %></span></summary>
+        <summary><%= Frijolero::App::PENDING_ICON %> <b>Varios cambios.</b> <span class="status pending"><%= held.size == 1 ? '1 pendiente' : "#{held.size} pendientes" %></span></summary>
         <ol><% held.each do |message| %><li><%= h(message.lines.first) %></li><% end %></ol>
       </details>
     <% end %>

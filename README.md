@@ -63,9 +63,10 @@ cuentas para cada uno, a partir de los movimientos que ya clasificaste, y la
 primera ya está en el campo. "Guardar" los guarda todos en un solo commit.
 
 Cada cambio que guardas es un commit y un push, que tarda unos segundos. Para
-hacer varios seguidos, el Diario y Ver tienen "Varios cambios". Mientras está
-prendido, una barra arriba de cada página cuenta los cambios pendientes: cada
-uno se escribe y se valida al guardarlo, y la app ya lo muestra, pero no sube.
+hacer varios seguidos, el Diario y Ver tienen el botón "Varios cambios": el
+ícono de una lista con un +. Mientras está prendido, una barra arriba de cada
+página cuenta los cambios pendientes: cada uno se escribe y se valida al
+guardarlo, y la app ya lo muestra, pero no sube.
 "Guardar todo" los sube en un solo commit, aunque estén en varios archivos.
 "Descartar" los quita todos. Si una corrida empieza o das "Actualizar" antes
 de guardar, los pendientes quedan en un commit propio, que sube con "Guardar
