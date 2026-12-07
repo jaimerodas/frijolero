@@ -51,8 +51,8 @@ module Frijolero
 
     helpers do
       # A movement of a statement. It does not fold: the headline has the amount, and under it is
-      # where the money went. `rule` is the action and the `back` of "Hacer regla", for a row
-      # with no account yet.
+      # where the money went. Only the bank's description folds, behind the headline. `rule` is
+      # the action and the `back` of "Hacer regla", for a row with no account yet.
       def statement_txn(row, file, rule)
         fixme = fixme?(row[:accounts])
         row.slice(:date, :line, :flag, :payee).merge(

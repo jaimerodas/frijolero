@@ -1,22 +1,25 @@
 <%# One transaction, in the journal and on a statement. The headline is the payee and the narration, with the
     amount of the row at the right. Under it: one line per posting, then the bank's description when the
-    headline replaced it. The journal folds them behind the headline. A statement does not (`fold`), so its
-    row is a plain block. %>
-<% box, head = fold ? %w[details summary] : %w[div div] %>
+    headline replaced it. The journal folds them behind the headline. A statement does not (`fold`): its
+    row is a plain block, and only the bank's description folds behind the headline (`peek`), over the postings. %>
+<% peek = original && !fold %>
+<% box, head = (fold ? 'details' : 'div'), (fold || peek ? 'summary' : 'div') %>
 <li class="txn<%= ' err' if err %>">
   <time datetime="<%= h(date) %>"><button type="button" class="edit" data-file="<%= h(file) %>" data-line="<%= h(line) %>"<% if statement %> data-statement="<%= h(statement) %>"<% end %>><%= h(date) %></button></time>
   <<%= box %> class="entry">
+    <% if peek %><details class="peek"><% end %>
     <<%= head %> class="head">
       <% unless sum.empty? %><span class="sum"><% sum.each do |currency, amount| %><data<%= side(amount) %> value="<%= amount.to_s('F') %>"><%= datum(amount) %> <%= h(currency) %></data><% end %></span><% end %>
       <span class="line"><% if payee %><strong><%= h(payee) %></strong><% unless text.to_s.empty? %>: <% end %><% end %><%= h(text) %><% if tail %> <span class="tail"><%= h(tail) %></span><% end %><% if flag == '!' %> <span class="flag">!</span><% end %><% if fixme %> <span class="status missing">sin clasificar</span><% end %></span>
       <% if err %><span class="status failed"><%= h(err[:code]) %> <%= h(err[:message]) %></span><% end %>
     </<%= head %>>
+    <% if peek %><p class="original"><%= h(original) %></p></details><% end %>
     <ul class="postings">
       <% postings.each do |p| %>
         <li<% if p[:klass] %> class="<%= p[:klass] %>"<% end %>><code><%= p[:html] %></code><data value="<%= p[:amount]&.to_s('F') %>"><% if p[:amount] %><%= datum(p[:amount]) %> <%= h(p[:currency]) %><% end %></data></li>
       <% end %>
     </ul>
-    <% if original %><p class="original"><%= h(original) %></p><% end %>
+    <% if original && fold %><p class="original"><%= h(original) %></p><% end %>
     <% if rule %>
       <form method="post" action="<%= h(rule[:action]) %>">
         <input type="hidden" name="description" value="<%= h(rule[:description]) %>">

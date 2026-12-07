@@ -51,7 +51,8 @@ monto. Un monto negativo es dinero que sale, y uno positivo es dinero que
 entra. En el Diario, las cuentas están adentro del renglón, cada una con su
 monto. En Ver están a la vista, sin la cuenta del estado, y solo un movimiento
 dividido dice el monto de cada cuenta. Si una regla o una edición cambió la
-narración, la descripción del banco queda abajo de las cuentas.
+narración, el renglón guarda la descripción del banco: en Ver tiene un ▸, y un
+clic la muestra. En el Diario queda abajo de las cuentas.
 En Ver y en el Diario, la fecha de un movimiento abre esa transacción: su
 payee, su narración y sus cuentas, con la lista de los payees del ledger y la
 de las cuentas abiertas. Si cambias la narración, la original queda en

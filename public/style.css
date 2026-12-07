@@ -306,14 +306,18 @@ dialog.sheet[open] { display: grid; grid-template: "pdf head" auto "pdf form" 1f
    lines up, then the bank's description when the headline replaced it. In the journal the
    headline is a summary that folds them, with the fold glyph of the reports, and the account of
    the page comes first and muted. A statement row does not fold, so it has no glyph and no
-   indent. The sum precedes the line in the markup so that on phones it floats at the top right. */
+   indent. There, only the bank's description folds (.peek), over the postings, and its glyph
+   is after the headline, so each row starts on the same edge. The sum precedes the line in the
+   markup so that on phones it floats at the top right. */
 .ledger .txn { grid-template-columns: 6.5rem 1fr; }
 .ledger .txn details { margin: 0; }
 .ledger .txn .head { display: grid; grid-template-columns: 1fr auto; column-gap: 1rem; font-weight: 400; list-style: none; }
 .ledger .txn summary::-webkit-details-marker { display: none; }
 .ledger .line { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
-.ledger summary .line::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--muted); }
-.ledger details[open] .line::before { content: "▾"; }
+.ledger .entry > summary .line::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--muted); }
+.ledger .entry[open] .line::before { content: "▾"; }
+.ledger .peek .line::after { content: "▸" / ""; margin-left: 0.5rem; color: var(--muted); }
+.ledger .peek[open] .line::after { content: "▾" / ""; }
 .ledger .flag { color: var(--debit); font-weight: 700; }
 .ledger .sum { grid-area: 1 / 2; display: grid; }
 /* The running balance of a balance-sheet account: a third column, muted. The header and every

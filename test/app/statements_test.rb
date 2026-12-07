@@ -105,12 +105,12 @@ class StatementsTest < Minitest::Test
 
     assert_includes last_response.body, '<ol class="ledger statement">'
     row = statement_row(last_response.body, 'Tacos').gsub(/\s+/, ' ')
-    refute_includes row, '<details'
-    assert_includes row, '<div class="head"> ' \
-                         '<span class="sum"><data class="debit" value="-50.0">-50.00 MXN</data></span>'
+    assert_includes row, '<span class="sum"><data class="debit" value="-50.0">-50.00 MXN</data></span>'
     assert_includes row, '<ul class="postings"> <li><code>Expenses:<wbr>Food</code><data value=""></data></li> </ul>'
     pago = statement_row(last_response.body, 'PAGO').gsub(/\s+/, ' ')
-    assert_includes pago, '<span class="sum"><data class="credit" value="75.0">75.00 MXN</data></span>'
+    refute_includes pago, '<details'
+    assert_includes pago, '<div class="head"> ' \
+                          '<span class="sum"><data class="credit" value="75.0">75.00 MXN</data></span>'
     assert_includes pago, '<ul class="postings"> <li><code>Assets:<wbr>BBVA</code><data value=""></data></li> </ul>'
     refute_includes last_response.body, 'Liabilities:<wbr>Amex'
   end
@@ -137,16 +137,20 @@ class StatementsTest < Minitest::Test
     assert_includes body, '<li class="source"><code>Assets:<wbr>Plata:<wbr>Ahorro</code><data value=""></data></li>'
   end
 
-  # The bank's description goes under the postings only when the narration replaced it. A narration
-  # that is still the bank's shows whole in the headline, its RFC and /REF part muted.
-  def test_ver_shows_the_original_description_only_when_the_narration_replaced_it
+  # The bank's description is folded behind the headline, over the accounts, and only a row whose
+  # narration replaced it has the fold. A narration that is still the bank's shows whole in the
+  # headline, its RFC and /REF part muted.
+  def test_ver_folds_the_original_description_behind_the_headline_of_a_row_that_replaced_it
     write_statement('AMEX', '2508', json: {}, beancount: STATEMENT_ROWS)
     get '/accounts/AMEX/2508'
 
     body = last_response.body
-    assert_match(%r{</ul>\s*<p class="original">TAQUERIA EL GUERO RFCTGU010101AAA</p>},
-                 statement_row(body, 'Tacos'))
+    tacos = statement_row(body, 'Tacos').gsub(/\s+/, ' ')
+    assert_includes tacos, '<details class="peek"> <summary class="head">'
+    assert_includes tacos, '</summary> <p class="original">TAQUERIA EL GUERO RFCTGU010101AAA</p></details> ' \
+                           '<ul class="postings">'
     assert_equal 1, body.scan('class="original"').size
+    assert_equal 1, body.scan('class="peek"').size
     assert_includes statement_row(body, 'OXXO'),
                     '<span class="line">OXXO REFORMA <span class="tail">RFCCCO8605231N4 /REF01</span> ' \
                     '<span class="status missing">sin clasificar</span></span>'
