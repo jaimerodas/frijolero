@@ -50,7 +50,7 @@ module Frijolero
     end
 
     def self.detail(transaction, matched)
-      transaction.apply(**Detailer::Rules.merge(matched).transform_keys(&:to_sym),
+      transaction.apply(**Detailer::Rules.merge(matched, transaction.block[:date]).transform_keys(&:to_sym),
                         posting_index: transaction.postings_to(FIXME).first[:index])
     end
     private_class_method :detailable, :matches, :detail

@@ -128,6 +128,14 @@ class BeancountDetailerTest < Minitest::Test
     end
   end
 
+  def test_a_narration_with_a_date_code_gets_the_date_of_the_transaction
+    rules = { 'start_with' => { 'METROBUSL1PA' => { 'narration' => 'Viajes %m/%Y', 'account' => 'Expenses:Casa' } } }
+
+    detail(rules: rules) do |_stats, content|
+      assert_includes content, %(2026-01-23 * "Viajes 01/2026"\n  source_desc: "METROBUSL1PA)
+    end
+  end
+
   def test_matches_a_when_condition_against_the_posting_amount
     rules = { 'start_with' => { 'REST ALDO' => [
       { 'when' => { 'amount' => -210 }, 'account' => 'Expenses:Food:Restaurantes' },

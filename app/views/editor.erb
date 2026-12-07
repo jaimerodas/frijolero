@@ -42,6 +42,7 @@
 include:
   UBER:
     account: Expenses:Taxi</pre>
+        <p>Una <code>narration</code> puede llevar la fecha del movimiento: <code>narration: Renta %B %Y</code> da "Renta Enero 2026". Los códigos son <code>%B</code> (Enero), <code>%b</code> (Ene), <code>%m</code> (01), <code>%Y</code> (2026), <code>%y</code> (26) y <code>%d</code> (el día).</p>
         <p>Se aplican todas las reglas que coinciden: primero <code>start_with</code> en el orden del archivo, luego <code>include</code>. Una regla posterior sobreescribe solo los campos que define. Al guardar, la app vuelve a Revisar el estado de cuenta; ahí, "Aplicar reglas" clasifica lo que sigue en <code>Expenses:FIXME</code>.</p>
       </details>
     <% end %>

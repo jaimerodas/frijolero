@@ -3,6 +3,8 @@
 require 'bigdecimal'
 require 'yaml'
 
+require_relative '../period'
+
 module Frijolero
   class Detailer
     # Pure matching engine for detailer YAML. Knows nothing about where a
@@ -18,9 +20,26 @@ module Frijolero
         new(YAML.load_file(config_path))
       end
 
-      # The fields a list of matches sets, a later rule overwriting what it sets.
-      def self.merge(matched)
-        matched.reduce({}) { |fields, rule| fields.merge(rule.slice('payee', 'narration', 'account').compact) }
+      # The date codes that a narration can hold. Not all of strftime: its month names are in
+      # English, and a narration such as "IVA 16%" must stay as it is.
+      DATE_CODE = /%[dmyYbB]/
+
+      # The fields a list of matches sets, a later rule overwriting what it sets. With the date
+      # of the transaction, the narration gets it: "Renta %B %Y" gives "Renta Enero 2026".
+      def self.merge(matched, date = nil)
+        fields = matched.reduce({}) { |merged, rule| merged.merge(rule.slice('payee', 'narration', 'account').compact) }
+        fields['narration'] = dated(fields['narration'], date) if date && fields['narration']
+        fields
+      end
+
+      # `date` is the text of a date. It is read only when the narration has a code, so a rule
+      # without one changes nothing for a transaction whose date cannot be read.
+      def self.dated(narration, date)
+        narration.to_s.gsub(DATE_CODE) do |code|
+          day = Date.parse(date)
+          month = Period::MONTHS[day.month - 1].capitalize
+          { '%B' => month, '%b' => month[0, 3] }.fetch(code) { day.strftime(code) }
+        end
       end
 
       def initialize(config)

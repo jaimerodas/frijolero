@@ -59,6 +59,36 @@ puede poner la cuenta y dejar el `payee` de una regla de `start_with`.
 La única condición es `when.amount`. Compara el monto exacto, con signo. Un
 cargo es negativo.
 
+## La fecha en la narración
+
+Una `narration` puede llevar la fecha de la transacción. Sirve para un pago que
+se repite cada mes, como la renta o un salario:
+
+```yaml
+include:
+  Maria Fernandez:
+    payee: Casera
+    narration: Renta %B %Y        # "Renta Enero 2026"
+    account: Expenses:Casa:Renta
+```
+
+| Código | Da | Ejemplo |
+|---|---|---|
+| `%B` | El mes | Enero |
+| `%b` | El mes, en tres letras | Ene |
+| `%m` | El mes, en dos dígitos | 01 |
+| `%Y` | El año | 2026 |
+| `%y` | El año, en dos dígitos | 26 |
+| `%d` | El día, en dos dígitos | 05 |
+
+- La fecha es la del movimiento, no la del mes que pagas. Una renta de mayo
+  que pagas el 30 de abril dice "Renta Abril 2026". Corrige esa narración a
+  mano: "Aplicar reglas" no la cambia después.
+- La regla toma todos los movimientos que coinciden con el patrón. Si a la
+  misma persona le haces otros pagos, limita la regla con `when.amount`.
+- Solo la `narration` lleva códigos. El `payee` queda como lo escribes.
+- Cualquier otro `%` queda igual: "IVA 16%" no cambia.
+
 ## Transferencias entre tus cuentas
 
 Un pago de BBVA a tu tarjeta Amex aparece en los dos estados de cuenta: como
@@ -138,7 +168,9 @@ solo formulario. Es la forma rápida de clasificar muchos movimientos.
 3. Si quieres, cambia el payee y la narración.
 4. Si el comercio se repite, marca "Regla". Abajo aparece el patrón: la
    descripción sin el RFC, la referencia ni el monto en dólares. Si es
-   necesario, acórtalo.
+   necesario, acórtalo. Con "Regla", la narración puede llevar un código de
+   fecha (ver [La fecha en la narración](#la-fecha-en-la-narración)): la regla
+   guarda el código y el movimiento recibe su fecha.
 5. Presiona "Guardar" o ⌘↩.
 
 Lo que dejas vacío queda sin clasificar. Así, un cargo de Amazon puede esperar

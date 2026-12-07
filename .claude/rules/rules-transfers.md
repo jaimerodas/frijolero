@@ -20,6 +20,14 @@ paths:
 
 `Detailer` applies the rules to the JSON at job time. It keeps the other keys of the JSON, because `StatementBalance` reads `closing_balance` after it. `BeancountDetailer` applies them again to a `.beancount` file. It changes only transactions that still post to `Expenses:FIXME`, and it ignores transactions with the `!` flag. So it is idempotent, and hand edits are safe. `POST /accounts/<Key>/<YYMM>/detail` runs it and commits only when something changed.
 
+A narration can hold the date of its transaction (December 2026): `narration: Renta %B %Y` gives "Renta Enero 2026".
+
+- `Rules.merge` takes the date, and only its two writers give one: `Detailer` from the JSON, and `BeancountDetailer` from the block.
+- The codes are `%d`, `%m`, `%y`, `%Y`, `%b` and `%B` (`Rules::DATE_CODE`), not all of `strftime`: Ruby gives the month names in English, and "IVA 16%" must stay. The names come from `Period::MONTHS`.
+- Only the narration: a payee is a name.
+- The date is the day of the payment, not the month that it pays. On the user's ledger, the rent is always on day 1 or 2, but a mesada paid on April 30 was for May. A person corrects such a narration by hand.
+- The date is read only when the narration has a code. So a date that cannot be read fails only such a rule.
+
 The rules editor:
 
 - Saves with LF line endings. A browser sends a textarea with CRLF, and an early version saved the file that way.

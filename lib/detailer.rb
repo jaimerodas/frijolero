@@ -19,7 +19,7 @@ module Frijolero
       rules = Rules.load(@config_path)
       detailed, remaining = transactions.partition do |transaction|
         matched = rules.matches_for(description: transaction['description'], amount: transaction['amount'])
-        transaction.merge!(Rules.merge(matched).transform_keys('account' => 'expense_account'))
+        transaction.merge!(Rules.merge(matched, transaction['date']).transform_keys('account' => 'expense_account'))
         matched.any?
       end
       File.write(@file, JSON.pretty_generate(data))

@@ -199,6 +199,21 @@ class ReviewTest < Minitest::Test
     assert_equal ['Revisión AMEX 2610'], @repo.messages
   end
 
+  # The row gets what its rule gives to the next one: the date, not the code.
+  def test_a_rule_with_a_date_code_keeps_the_code_and_the_row_gets_its_date
+    save('15' => { account: 'Expenses:Travel:Flights', narration: 'Vuelo %B %Y', rule: '1',
+                   pattern: 'UNITED AIRLINES HOUSTON' })
+
+    assert_equal 2, File.read(@path).scan('* "Vuelo Octubre 2026"').size
+    assert_includes File.read(@rules), "    narration: Vuelo %B %Y\n"
+  end
+
+  def test_a_row_without_regla_keeps_the_narration_as_typed
+    save('15' => { account: 'Expenses:Travel:Flights', narration: 'Vuelo %B %Y' })
+
+    assert_includes File.read(@path), '* "Vuelo %B %Y"'
+  end
+
   def test_an_unknown_account_is_422_keeps_what_was_typed_and_writes_nothing
     save('1' => { account: 'Expenses:Telefono' }, '5' => { account: 'Expenses:Home:Supplies' })
 

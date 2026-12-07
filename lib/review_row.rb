@@ -21,7 +21,7 @@ module Frijolero
     # The parts, then the fields: a new narration adds a line over the postings.
     def write
       index = divide(transaction)
-      transaction.apply(**changes, posting_index: index) unless changes.empty?
+      transaction.apply(**dated(changes), posting_index: index) unless changes.empty?
     end
 
     # What Transaction#split says about the parts, tried on a copy of the transaction, or nil.
@@ -33,6 +33,13 @@ module Frijolero
     end
 
     private
+
+    # With Regla, the row gets the narration that its rule gives: a date code becomes the row's date.
+    def dated(fields)
+      return fields if pattern.empty? || !fields[:narration]
+
+      fields.merge(narration: Detailer::Rules.dated(fields[:narration], transaction.block[:date]))
+    end
 
     # Splits each part off the FIXME posting, in the order of the form, and gives the line of that posting.
     def divide(transaction)

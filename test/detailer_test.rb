@@ -295,6 +295,20 @@ class DetailerTest < Minitest::Test
     end
   end
 
+  def test_a_narration_with_a_date_code_gets_the_date_of_the_transaction
+    with_temp_dir do |dir|
+      json_path = File.join(dir, 'test.json')
+      rules_path = File.join(dir, 'rules.yaml')
+      File.write(json_path, JSON.generate('transactions' => [{ 'date' => '2026-01-02', 'description' => 'SPEI CASERO',
+                                                               'amount' => -15_000 }]))
+      File.write(rules_path, YAML.dump('include' => { 'CASERO' => { 'narration' => 'Renta %B %Y' } }))
+
+      Frijolero::Detailer.new(json_path, rules_path).run
+
+      assert_equal 'Renta Enero 2026', JSON.load_file(json_path)['transactions'].first['narration']
+    end
+  end
+
   def test_does_not_overwrite_existing_fields_when_rule_field_is_nil
     with_temp_dir do |dir|
       json_content = {

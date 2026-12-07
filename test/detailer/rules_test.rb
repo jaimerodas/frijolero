@@ -49,6 +49,30 @@ class DetailerRulesTest < Minitest::Test
     assert_equal({ 'payee' => 'Bank', 'account' => 'Expenses:Transportation' }, merged)
   end
 
+  def test_merge_puts_the_date_of_the_transaction_in_the_narration
+    merge = ->(narration, date) { Frijolero::Detailer::Rules.merge([{ 'narration' => narration }], date) }
+
+    assert_equal({ 'narration' => 'Salario Enero 2026' }, merge.call('Salario %B %Y', '2026-01-05'))
+    assert_equal({ 'narration' => 'Mesada 01/2026' }, merge.call('Mesada %m/%Y', '2026-01-05'))
+    assert_equal({ 'narration' => 'Renta Dic 26, día 31' }, merge.call('Renta %b %y, día %d', '2026-12-31'))
+  end
+
+  # Only the six codes: the rest of strftime, and a lone %, stay as the rule has them.
+  def test_merge_leaves_what_is_not_a_date_code
+    merge = ->(rule, date) { Frijolero::Detailer::Rules.merge([rule], date) }
+
+    assert_equal({ 'narration' => 'IVA 16% %H %A' }, merge.call({ 'narration' => 'IVA 16% %H %A' }, '2026-01-05'))
+    assert_equal({ 'narration' => 'Renta %B' }, merge.call({ 'narration' => 'Renta %B' }, nil))
+    assert_equal({ 'payee' => 'Casero %B', 'narration' => '' },
+                 merge.call({ 'payee' => 'Casero %B', 'narration' => '' }, '2026-01-05'))
+  end
+
+  # A date that cannot be read fails only the rule that asks for it.
+  def test_merge_reads_the_date_only_for_a_narration_with_a_code
+    assert_equal({ 'narration' => 'Renta' }, Frijolero::Detailer::Rules.merge([{ 'narration' => 'Renta' }], 'pronto'))
+    assert_raises(Date::Error) { Frijolero::Detailer::Rules.merge([{ 'narration' => 'Renta %B' }], 'pronto') }
+  end
+
   def test_skips_a_list_entry_that_is_not_a_rule
     matched = rules('start_with' => { 'UBER' => ['oops', { 'payee' => 'Uber' }] })
               .matches_for(description: 'UBER TRIP', amount: -120.0)
