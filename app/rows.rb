@@ -4,7 +4,7 @@ module Frijolero
   # One transaction as a row (_txn.erb), the same in the journal and on a statement. Reopens App.
   class App
     # What a row may leave out.
-    TXN = { statement: nil, open: false, err: nil, tail: nil, original: nil, fixme: false, rule: nil,
+    TXN = { statement: nil, fold: true, err: nil, tail: nil, original: nil, fixme: false, rule: nil,
             running: nil }.freeze
 
     helpers do
@@ -50,22 +50,29 @@ module Frijolero
     end
 
     helpers do
-      # A movement of a statement, open: the account of the statement first, with the amount of
-      # the row, so the headline shows that amount only while the row is folded. `rule` is the
-      # action and the `back` of "Hacer regla", for a row with no account yet.
+      # A movement of a statement. It does not fold: the headline has the amount, and under it is
+      # where the money went. `rule` is the action and the `back` of "Hacer regla", for a row
+      # with no account yet.
       def statement_txn(row, file, rule)
         fixme = fixme?(row[:accounts])
         row.slice(:date, :line, :flag, :payee).merge(
           row_text(row[:narration] || row[:description], (row[:description] if row[:narration]), raw: true),
-          file: file, open: true, fixme: fixme, sum: { row[:currency] => row[:amount] }.compact,
+          file: file, fold: false, fixme: fixme, sum: { row[:currency] => row[:amount] }.compact,
           rule: (row.slice(:description, :amount).merge(rule) if fixme), postings: statement_postings(row)
         )
       end
 
+      # The source has a line only when the page does not name it (`StatementRows.named`), and no
+      # amount, because the headline has it. So the one account of a row has none either, unless
+      # its number is another one, as in another currency.
       def statement_postings(row)
-        [row.slice(:amount, :currency).merge(html: account_name(row[:source]), klass: 'source'),
-         *row[:postings].map { |p| p.slice(:amount, :currency).merge(html: account_name(p[:account])) }]
+        others = row[:postings].map { |p| p.slice(:amount, :currency).merge(html: account_name(p[:account])) }
+        others.first.delete(:amount) if others.one? && whole?(row, others.first)
+        [({ html: account_name(row[:source]), klass: 'source' } if row[:source]), *others].compact
       end
+
+      # A posting that takes the whole row: its number is the headline's with the other sign.
+      def whole?(row, posting) = posting.values_at(:amount, :currency) == [row[:amount]&.-@, row[:currency]]
 
       # An account that is no link: escaped, and a long name may wrap after a colon, as in the journal. HTML.
       def account_name(account) = h(account).gsub(':', ':<wbr>')

@@ -24,12 +24,17 @@ module Frijolero
       amount, currency = amount_of(source, others)
       shares = amount ? shares(others, amount, currency) : []
       header(transaction).merge(
-        date: date, line: line, source: source[:account], amount: amount, currency: currency,
+        date: date, line: line, source: named(source, sources), amount: amount, currency: currency,
         accounts: others.map { |p| p[:account] },
         postings: others.zip(shares).map { |posting, share| posting(posting, share, currency) },
         **(others.size > 1 && amount ? { shares: shares } : {})
       )
     end
+
+    # The account of the source posting, or nil when it is the one account of the statement,
+    # which the page already names. So a row of a Multi has it, and so has a row that never
+    # touches the account.
+    def named(source, sources) = (source[:account] unless sources.uniq == [source[:account]])
 
     # The narration counts only when it replaced the bank's description, which is then in source_desc.
     def header(transaction)

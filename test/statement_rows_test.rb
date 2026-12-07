@@ -61,7 +61,7 @@ class StatementRowsTest < Minitest::Test
 
   # Ver lists each posting of the classification with its amount, in the sign of the file. A
   # posting that the file leaves with no amount takes the rest, and nothing when it cannot be known.
-  def test_a_row_has_its_own_account_and_each_other_posting_with_its_amount
+  def test_a_row_has_each_other_posting_with_its_amount
     with_temp_dir do |dir|
       path = File.join(dir, 'sample.beancount')
       File.write(path, <<~BEANCOUNT)
@@ -78,11 +78,32 @@ class StatementRowsTest < Minitest::Test
 
       split, foreign = Frijolero::StatementRows.read(path, CONFIG)
 
-      assert_equal 'Liabilities:Amex', split[:source]
       assert_equal([{ account: 'Expenses:FIXME', amount: BigDecimal('520'), currency: 'MXN' },
                     { account: 'Assets:Por-cobrar:Ana', amount: BigDecimal('330'), currency: 'MXN' }], split[:postings])
       assert_equal([{ account: 'Expenses:Viajes', amount: BigDecimal('40'), currency: 'USD' },
                     { account: 'Expenses:FIXME', amount: nil, currency: 'MXN' }], foreign[:postings])
+    end
+  end
+
+  # The page names the one account of a statement, so a row names its source only when it is
+  # another: a section of a Multi, or the first posting of a row that never touches the account.
+  def test_a_row_names_its_source_only_when_the_statement_has_another_account
+    with_temp_dir do |dir|
+      path = File.join(dir, 'sample.beancount')
+      File.write(path, <<~BEANCOUNT)
+        2025-08-01 * "OXXO"
+          Liabilities:Amex  -100.00 MXN
+          Expenses:Food
+
+        2025-08-02 * "A MANO"
+          Assets:BBVA  -50.00 MXN
+          Expenses:Food
+      BEANCOUNT
+
+      assert_equal([nil, 'Assets:BBVA'], Frijolero::StatementRows.read(path, CONFIG).map { |row| row[:source] })
+      multi = CONFIG.merge('accounts' => { 'Amex' => 'Liabilities:Amex', 'Débito' => 'Assets:BBVA' })
+      assert_equal(%w[Liabilities:Amex Assets:BBVA],
+                   Frijolero::StatementRows.read(path, multi).map { |row| row[:source] })
     end
   end
 end

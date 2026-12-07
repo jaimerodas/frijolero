@@ -300,18 +300,19 @@ dialog.sheet[open] { display: grid; grid-template: "pdf head" auto "pdf form" 1f
 .ledger .posting .share { display: inline-flex; align-items: baseline; gap: 0.5rem; }
 .ledger .posting .share data { font-family: var(--mono); font-size: 0.875rem; }
 
-/* A transaction (_txn.erb), in the journal and on a statement. The summary is "Payee: narration"
-   with the amount of the row at the right, in the color of its sign; opening it lists one line
-   per posting, its amount in the same right column, so every amount on the page lines up. The
-   account of the page comes first and muted, then where the money went, then the bank's
-   description when the headline replaced it. The fold glyph is the one the reports use. The sum
-   precedes the line in the markup so that on phones it floats at the top right. */
+/* A transaction (_txn.erb), in the journal and on a statement. The headline (.head) is
+   "Payee: narration" with the amount of the row at the right, in the color of its sign. Under
+   it is one line per posting, its amount in the same right column, so every amount on the page
+   lines up, then the bank's description when the headline replaced it. In the journal the
+   headline is a summary that folds them, with the fold glyph of the reports, and the account of
+   the page comes first and muted. A statement row does not fold, so it has no glyph and no
+   indent. The sum precedes the line in the markup so that on phones it floats at the top right. */
 .ledger .txn { grid-template-columns: 6.5rem 1fr; }
 .ledger .txn details { margin: 0; }
-.ledger .txn summary { display: grid; grid-template-columns: 1fr auto; column-gap: 1rem; font-weight: 400; list-style: none; cursor: pointer; }
+.ledger .txn .head { display: grid; grid-template-columns: 1fr auto; column-gap: 1rem; font-weight: 400; list-style: none; }
 .ledger .txn summary::-webkit-details-marker { display: none; }
 .ledger .line { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
-.ledger .line::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--muted); }
+.ledger summary .line::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--muted); }
 .ledger details[open] .line::before { content: "▾"; }
 .ledger .flag { color: var(--debit); font-weight: 700; }
 .ledger .sum { grid-area: 1 / 2; display: grid; }
@@ -339,12 +340,10 @@ dialog.sheet[open] { display: grid; grid-template: "pdf head" auto "pdf form" 1f
 .ledger .postings li { display: contents; }
 .ledger .postings code { font-size: inherit; overflow-wrap: anywhere; }
 .ledger .postings .matched, .ledger .postings .source code { color: var(--muted); }
-/* A statement opens its rows, and the line of its own account has the amount of the row, in its
-   color. So the headline shows the amount only while the row is folded, and the number is there once. */
-.statement details[open] .sum { display: none; }
 .ledger .original { margin: 0.375rem 0 0 1.1rem; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
-.ledger summary .status.missing { margin-left: 0.5rem; color: var(--alert); }
+.ledger .head .status.missing { margin-left: 0.5rem; color: var(--alert); }
 .ledger .txn form { margin: 0.5rem 0 0 1.1rem; }
+.statement :is(.postings, .original, .txn form) { margin-left: 0; }
 .ledger :is(.postings, .balance) a, .note a, .account a { color: inherit; text-decoration: none; }
 .ledger :is(.postings, .balance) a:hover, .note a:hover, .account a:hover { text-decoration: underline; }
 /* The date of an entry is its one action, the edit dialog: a quiet cobalt text control
@@ -811,11 +810,10 @@ summary { cursor: pointer; font-weight: 600; }
   .ledger > li > data { grid-area: 1 / 2; }
   .ledger .entry { grid-column: 1 / -1; }
   .ledger .txn { grid-template-columns: 1fr auto; row-gap: 0.25rem; }
-  .ledger .txn details { grid-column: 1 / -1; }
   .ledger .txn > .running { grid-area: 1 / 2; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 0.5rem; }
   .ledger .txn > .running::before { content: attr(data-label); font-family: var(--sans); font-size: 0.875rem; }
   .order > .running { display: none; }
-  .ledger .txn summary { display: block; }
+  .ledger .txn .head { display: block; }
   .ledger .txn .sum { float: right; margin-left: 1rem; }
   .ledger .postings { clear: both; }
 }
@@ -875,10 +873,10 @@ summary { cursor: pointer; font-weight: 600; }
 /* Diario: saldos y errores. The glyph of a balance, and the ■ of an error line, sit in the
    column of a transaction's ▸, so the words line up; the glyph is the color, the words ink. */
 .ledger > li.err { background: var(--error-line); }
-.ledger :is(.balance, summary) .status { color: var(--ink); font-weight: 400; }
-.ledger :is(.balance, summary) .status::before { display: inline-block; width: 1.1rem; margin: 0; color: var(--alert); }
+.ledger :is(.balance, .head) .status { color: var(--ink); font-weight: 400; }
+.ledger :is(.balance, .head) .status::before { display: inline-block; width: 1.1rem; margin: 0; color: var(--alert); }
 .ledger .balance .status.ok::before { color: var(--credit); }
-.ledger summary .status.failed { display: block; grid-column: 1 / -1; margin-top: 0.25rem; white-space: normal; overflow-wrap: anywhere; }
+.ledger .head .status.failed { display: block; grid-column: 1 / -1; margin-top: 0.25rem; white-space: normal; overflow-wrap: anywhere; }
 .ledger .why { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 
 /* Revisar: under each unclassified row, its account, payee and narration, then Regla, whose

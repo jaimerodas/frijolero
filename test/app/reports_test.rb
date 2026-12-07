@@ -427,7 +427,8 @@ class ReportsPageTest < Minitest::Test
   def test_journal_postings_are_folded_behind_the_summary
     get '/journal', account: 'Income:Salary'
 
-    assert_match(%r{<details>\s*<summary>.*Nómina.*</summary>\s*<ul class="postings">}m, last_response.body)
+    assert_match(%r{<details class="entry">\s*<summary class="head">.*Nómina.*</summary>\s*<ul class="postings">}m,
+                 last_response.body)
   end
 
   def test_journal_lists_the_matched_postings_first_and_muted_with_the_ledger_sign

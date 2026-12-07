@@ -96,24 +96,45 @@ class StatementsTest < Minitest::Test
     body.scan(%r{<li class="txn.*?</li>\s*(?=<li class="txn|</ol>)}m).find { |li| li.include?(word) }
   end
 
-  # The row of the journal, open: the statement's own account first, with the amount of the row
-  # in its color, then where the money went, each with its amount in the ledger's sign.
-  def test_ver_shows_each_movement_as_an_open_row_with_its_own_account_first
+  # The row of the journal, but it does not fold: the amount of the row on the headline, in its
+  # color, and under it only where the money went. The page names the statement's account, so no
+  # row does. The one account of a row has no amount, because it is the headline's.
+  def test_ver_shows_each_movement_with_its_amount_on_the_headline_and_where_the_money_went
     write_statement('AMEX', '2508', json: {}, beancount: STATEMENT_ROWS)
     get '/accounts/AMEX/2508'
 
     assert_includes last_response.body, '<ol class="ledger statement">'
     row = statement_row(last_response.body, 'Tacos').gsub(/\s+/, ' ')
-    assert_includes row, '<details open>'
-    assert_includes row, '<span class="sum"><data class="debit" value="-50.0">-50.00 MXN</data></span>'
-    assert_includes row, '<ul class="postings"> ' \
-                         '<li class="source"><code>Liabilities:<wbr>Amex</code>' \
-                         '<data class="debit" value="-50.0">-50.00 MXN</data></li> ' \
-                         '<li><code>Expenses:<wbr>Food</code><data value="50.0">50.00 MXN</data></li> </ul>'
+    refute_includes row, '<details'
+    assert_includes row, '<div class="head"> ' \
+                         '<span class="sum"><data class="debit" value="-50.0">-50.00 MXN</data></span>'
+    assert_includes row, '<ul class="postings"> <li><code>Expenses:<wbr>Food</code><data value=""></data></li> </ul>'
     pago = statement_row(last_response.body, 'PAGO').gsub(/\s+/, ' ')
-    assert_includes pago, '<li class="source"><code>Liabilities:<wbr>Amex</code>' \
-                          '<data class="credit" value="75.0">75.00 MXN</data></li>'
-    assert_includes pago, '<li><code>Assets:<wbr>BBVA</code><data value="-75.0">-75.00 MXN</data></li>'
+    assert_includes pago, '<span class="sum"><data class="credit" value="75.0">75.00 MXN</data></span>'
+    assert_includes pago, '<ul class="postings"> <li><code>Assets:<wbr>BBVA</code><data value=""></data></li> </ul>'
+    refute_includes last_response.body, 'Liabilities:<wbr>Amex'
+  end
+
+  # One PDF of a Multi has several accounts, so each row names the one of its section, muted.
+  def test_ver_of_a_multi_names_the_account_of_each_row
+    write_accounts_yaml(extra: "Plata:\n  beancount_account: \"Assets:Plata:Cuenta\"\n  converter_type: multi\n  " \
+                               "accounts:\n    Cuenta: \"Assets:Plata:Cuenta\"\n    Ahorro: \"Assets:Plata:Ahorro\"\n")
+    write_statement('Plata', '2508', json: {}, beancount: <<~BEAN)
+      2025-08-01 * "OXXO"
+        Assets:Plata:Cuenta  -100.00 MXN
+        Expenses:Food
+
+      2025-08-02 * "INTERES"
+        Assets:Plata:Ahorro  5.00 MXN
+        Income:Interest
+    BEAN
+
+    get '/accounts/Plata/2508'
+
+    body = last_response.body.gsub(/\s+/, ' ')
+    assert_includes body, '<li class="source"><code>Assets:<wbr>Plata:<wbr>Cuenta</code><data value=""></data></li> ' \
+                          '<li><code>Expenses:<wbr>Food</code><data value=""></data></li>'
+    assert_includes body, '<li class="source"><code>Assets:<wbr>Plata:<wbr>Ahorro</code><data value=""></data></li>'
   end
 
   # The bank's description goes under the postings only when the narration replaced it. A narration
@@ -286,6 +307,10 @@ class StatementsTest < Minitest::Test
       2025-08-02 * "OXXO"
         Liabilities:Amex  -100.00 MXN
         Expenses:Food
+
+      2025-08-03 * "VIAJE"
+        Liabilities:Amex  -850.00 MXN
+        Expenses:Viajes  50.00 USD @ 17.00 MXN
     BEAN
 
     get '/accounts/AMEX/2508'
@@ -294,8 +319,10 @@ class StatementsTest < Minitest::Test
     assert_includes body, '<span class="status missing">sin clasificar</span>'
     assert_includes body, '<li><code>Expenses:<wbr>FIXME</code><data value="520.0">520.00 MXN</data></li> ' \
                           '<li><code>Assets:<wbr>Por-cobrar:<wbr>Ana</code><data value="330.0">330.00 MXN</data></li>'
-    # A posting with no amount in the file takes the rest of the row.
-    assert_includes body, '<li><code>Expenses:<wbr>Food</code><data value="100.0">100.00 MXN</data></li>'
+    # The one account of a row has no amount: it takes the whole row, and the headline has the number.
+    assert_includes body, '<li><code>Expenses:<wbr>Food</code><data value=""></data></li>'
+    # Unless its amount is another number than the headline's, as in another currency.
+    assert_includes body, '<li><code>Expenses:<wbr>Viajes</code><data value="50.0">50.00 USD</data></li>'
   end
 
   def test_account_with_a_space_in_the_url

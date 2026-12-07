@@ -46,9 +46,11 @@ Desde el iPhone, un atajo de iOS manda los PDF a la Bandeja desde la hoja de
 compartir (ver [setup.md](docs/setup.md#subir-desde-el-iphone)).
 
 Cada estado de cuenta tiene su página, con tres vistas: Ver, Editar y el PDF.
-Ver y el Diario muestran cada movimiento igual: el payee y la narración, y
-adentro sus cuentas, cada una con su monto. Un monto negativo es dinero que
-sale, y uno positivo es dinero que entra. Si una regla o una edición cambió la
+Ver y el Diario muestran cada movimiento con el payee, la narración y su
+monto. Un monto negativo es dinero que sale, y uno positivo es dinero que
+entra. En el Diario, las cuentas están adentro del renglón, cada una con su
+monto. En Ver están a la vista, sin la cuenta del estado, y solo un movimiento
+dividido dice el monto de cada cuenta. Si una regla o una edición cambió la
 narración, la descripción del banco queda abajo de las cuentas.
 En Ver y en el Diario, la fecha de un movimiento abre esa transacción: su
 payee, su narración y sus cuentas, con la lista de los payees del ledger y la

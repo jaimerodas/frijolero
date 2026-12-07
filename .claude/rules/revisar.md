@@ -30,8 +30,10 @@ The page reads the `.beancount` file, not the JSON. The JSON is fixed at job tim
 - Ver, Revisar and Editar are three views, each at its own URL. The server renders only the current view.
 - Revisar shows only while a row has exactly one `Expenses:FIXME`, the rows that Revisar can take. A split with several FIXME postings is a hand edit, in Editar.
 - Editar opens the editor at once. Its Cancelar and a save go back to Ver. The month and the arrows keep the person in Editar, and they leave an unsaved edit without a warning.
-- Ver shows each movement as the row of the journal (`_txn.erb`, `app/rows.rb`), with each row open. The headline is the payee and the narration. Inside is one line for each posting, with its amount in the sign of the ledger, so a split needs nothing more (`StatementRows.posting` gives the amount that the file leaves out).
-- The first posting is the statement's own account, with the amount of the row in its color: orange for a charge, green for a payment. While a row is open, the headline hides its amount (CSS), so the number shows once. A folded row shows it on the headline.
+- Ver shows each movement as the row of the journal (`_txn.erb`, `app/rows.rb`), but the row does not fold: it is a plain block with no glyph (`fold: false`). The headline is the payee and the narration, with the amount of the row in its color: orange for a charge, green for a payment.
+- Under the headline is where the money went: one line for each posting that is not on the statement's account. The page names that account, so no row does (December 2026: the line said the same thing on each row).
+- The one account of a row shows no amount, because it takes the whole row and the headline has the number. A split shows each amount in the sign of the ledger (`StatementRows.posting` gives the amount that the file leaves out). So does one account whose number is not the headline's, as in another currency.
+- A statement with more than one account (a Multi) names the account of each row first, muted, with no amount. So does a row with no posting on the account (`StatementRows.named`).
 - The bank's description shows under the postings only when the transaction has `source_desc`. A narration that is still the bank's shows whole in the headline, with its RFC and /REF part small and muted.
 - A row with an `Expenses:FIXME` posting says "sin clasificar" on its headline and has one "Hacer regla" inside.
 - An amount has no `+`. The minus sign and the color say which side it is.
