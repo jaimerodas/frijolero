@@ -242,6 +242,19 @@ class AccountsTest < Minitest::Test
     assert_includes last_response.body, 'sin procesar'
   end
 
+  def test_account_page_writes_the_size_of_a_pdf_in_kb_and_in_mb
+    @s3.entries = [
+      { key: 'frijolero/accounts/AMEX/AMEX 2507.pdf', size: 120_000, last_modified: Time.new(2025, 8, 1) },
+      { key: 'frijolero/accounts/AMEX/AMEX 2508.pdf', size: 1_600_000, last_modified: Time.new(2025, 9, 1) }
+    ]
+
+    get '/accounts/AMEX'
+
+    assert_includes last_response.body, "120\u00a0KB"
+    assert_includes last_response.body, "1.6\u00a0MB"
+    refute_includes last_response.body, '\u00a0'
+  end
+
   def test_account_page_fills_missing_periods_up_to_the_last_closed_one
     @s3.entries = [
       { key: 'frijolero/accounts/AMEX/AMEX 2604.pdf', size: 120_000, last_modified: Time.new(2026, 5, 1) },

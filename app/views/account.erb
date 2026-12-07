@@ -1,7 +1,7 @@
 <%
   base = ledger_path("/accounts/#{Rack::Utils.escape_path(key)}")
   fmt_size = lambda do |bytes|
-    bytes < 1_000_000 ? "#{bytes / 1000}\u00a0KB" : format('%.1f\u00a0MB', bytes / 1_000_000.0)
+    bytes < 1_000_000 ? "#{bytes / 1000}\u00a0KB" : format("%.1f\u00a0MB", bytes / 1_000_000.0)
   end
 %>
 <!DOCTYPE html>
