@@ -114,13 +114,25 @@ class FacturasTest < Minitest::Test
     assert_includes main, cell('En efectivo', '800.00')
   end
 
-  def test_a_year_without_a_block_says_so
+  # A person with a salary and no clients sees no table of clients.
+  def test_a_year_shows_only_the_tables_that_have_documents
+    store('nomina', 'renta')
+
+    get '/facturas', {}, in_ledger
+
+    assert_equal ['Sueldos y salarios', 'Intereses y otras retenciones'], main.scan(%r{<h2>(.*?)</h2>}).flatten
+    refute_includes main, 'interés nominal', 'the note about interest goes with a row of interest'
+  end
+
+  # A year of plain purchases: its documents are in the list.
+  def test_a_year_with_no_table_points_to_the_list
     store('ingreso')
 
     get '/facturas', {}, in_ledger
 
-    ['No hay recibos de nómina de 2025', 'No hay constancias de retenciones de 2025', 'No emitiste facturas en 2025',
-     'No hay facturas de 2025 con un uso de deducción personal'].each { |line| assert_includes main, line }
+    assert_empty main.scan('<h2>')
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">lista</a>)
+    assert_ledger_links(last_response.body)
   end
 
   # The year of the URL when the ledger has documents of it, else the latest.
