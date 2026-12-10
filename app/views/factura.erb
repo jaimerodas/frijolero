@@ -12,24 +12,6 @@
 
     %(<a href="#{h(document_path(other['uuid'], **keep))}" aria-label="#{label}">#{glyph}</a>)
   end
-  facts = lambda do |pairs, kind = nil|
-    next '' if pairs.empty?
-
-    %(<dl class="facts#{" #{kind}" if kind}">#{pairs.map { |label, value| "<div><dt>#{h(label)}</dt><dd>#{detail_value(value)}</dd></div>" }.join}</dl>)
-  end
-  # A column with no value in any row does not show.
-  table = lambda do |heads, rows|
-    next '' if rows.empty?
-
-    shown = (1...heads.size).select { |i| rows.any? { |row| row[i] } }
-    head = [0, *shown].map { |i| %(<th#{' class="amount"' if i.positive?}>#{h(heads[i])}</th>) }
-    body = rows.map do |cells|
-      rest = shown.map { |i| %(<td class="amount" data-label="#{h(heads[i])}">#{detail_value(cells[i])}</td>) }
-      %(<tr><th scope="row">#{detail_value(cells.first)}</th>#{rest.join}</tr>)
-    end
-    %(<div class="table-wrap"><table class="parties"><thead><tr>#{head.join}</tr></thead><tbody>#{body.join}</tbody></table></div>)
-  end
-  section = ->(part) { "#{facts.(part[:facts], 'wide')}#{table.(part[:heads], part[:rows])}" }
   # A concept for the person: without the SAT's codes under it, and without its unit.
   plain = lambda do |part|
     unit = part[:heads].index('Unidad')
@@ -59,7 +41,7 @@
 <body>
   <%= topbar %>
   <main class="document">
-    <div class="account-nav"><a href="<%= h(list_path(row['year'], **keep)) %>">‹ Documentos de <%= row['year'] %></a><nav class="tabs" aria-label="Documento"><span class="period"><%= step.(around[:earlier], 'Anterior', '&lsaquo;') %><%= step.(around[:later], 'Siguiente', '&rsaquo;') %></span><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>">XML</a></nav></div>
+    <div class="account-nav"><a href="<%= h(list_path(row['year'], **keep)) %>">‹ Documentos de <%= row['year'] %></a><nav class="tabs" aria-label="Documento"><span class="period"><%= step.(around[:earlier], 'Anterior', '&lsaquo;') %><%= step.(around[:later], 'Siguiente', '&rsaquo;') %></span><% if detail %><a href="<%= ledger_path("/facturas/#{row['uuid']}/impresa") %>">Imprimir</a><% end %><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>">XML</a></nav></div>
     <header class="page-head">
       <hgroup>
         <h1><%= h(party) %></h1>
@@ -71,9 +53,9 @@
     <% if detail %>
       <% body.each do |part| %>
         <% unless part[:kind] == :concepts %><h2><%= h(part[:title]) %></h2><% end %>
-        <%= section.(part) %>
+        <%= detail_section(part) %>
       <% end %>
-      <%= facts.(sums, 'sums') %>
+      <%= detail_facts(sums, 'sums') %>
       <details class="fiscal">
         <summary>Datos fiscales</summary>
         <div class="pair">
@@ -81,19 +63,19 @@
             <section>
               <h2><%= side[:title] %></h2>
               <p><%= h(side[:name] || side[:facts]['RFC']) %></p>
-              <%= facts.(side[:facts]) %>
+              <%= detail_facts(side[:facts]) %>
             </section>
           <% end %>
         </div>
-        <%= facts.({ 'Folio' => detail.folio[/.+/] }.compact.merge(detail.facts), 'wide') %>
+        <%= detail_facts({ 'Folio' => detail.folio[/.+/] }.compact.merge(detail.facts), 'wide') %>
         <% fiscal.each do |part| %>
           <h2><%= h(part[:title]) %></h2>
-          <%= section.(part) %>
+          <%= detail_section(part) %>
         <% end %>
       </details>
     <% else %>
       <p>No se pudo leer el XML de este documento. Intenta de nuevo en un momento.</p>
-      <%= facts.({ 'Emisor' => row['issuer_name'] || row['issuer_rfc'], 'Receptor' => row['receiver_name'] || row['receiver_rfc'], 'Folio fiscal' => row['uuid'] }) %>
+      <%= detail_facts({ 'Emisor' => row['issuer_name'] || row['issuer_rfc'], 'Receptor' => row['receiver_name'] || row['receiver_rfc'], 'Folio fiscal' => row['uuid'] }) %>
     <% end %>
   </main>
 </body>

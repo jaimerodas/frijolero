@@ -123,9 +123,14 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
   dice: los conceptos con sus precios y los impuestos, el recibo de nómina
   con sus percepciones y deducciones hasta el neto, los pagos con las
   facturas que cubren, o la constancia de retenciones. "Datos fiscales"
-  guarda el resto: las dos partes completas, el folio fiscal y el timbre. Su regreso lleva a la lista de donde vienes, con sus filtros,
-  y sus flechas al documento anterior y al siguiente de esa lista. Al
-  imprimirla sale solo el documento.
+  guarda el resto: las dos partes completas, el folio fiscal y el timbre.
+  Su regreso lleva a la lista de donde vienes, con sus filtros, y sus
+  flechas al documento anterior y al siguiente de esa lista.
+  "Imprimir" abre la representación impresa del documento, en una hoja
+  tamaño carta que el navegador imprime o guarda como PDF: todo lo que dice,
+  el importe con letra, los certificados, los sellos, la cadena original del
+  timbre y el código QR que lleva a la verificación del SAT. La constancia
+  de retenciones sale sin código QR.
 
 ## Documentación
 

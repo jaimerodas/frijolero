@@ -1,0 +1,64 @@
+<%
+  # The printed representation of one document: all that it says, with the certificates, the
+  # seals, the original string of the SAT's stamp and the QR code. `detail` is a CfdiDetail.
+  # The title is the name of the file when the browser saves the page as a PDF.
+  issuer, receiver = detail.parties
+  stamp = detail.stamp
+  folio = detail.folio[/.+/]
+  invoice = row['kind'] == 'cfdi'
+  head_facts = { 'Folio' => folio, 'Folio fiscal' => detail.facts['Folio fiscal'], 'Fecha de emisión' => detail.facts['Fecha'],
+                 'Lugar de expedición' => detail.facts['Lugar de expedición'],
+                 'Tipo de comprobante' => (document_type(row) if invoice) }.compact
+  terms = detail.facts.except('Fecha', 'Lugar de expedición', 'Folio fiscal', 'Timbrado')
+  words = Frijolero::AmountWords.of(row['total'], row['currency']) if invoice && row['currency'] != 'XXX'
+  check = { 'Certificado del emisor' => stamp[:certificate], 'Certificado del SAT' => stamp[:sat_certificate],
+            'Fecha y hora de certificación' => detail.facts['Timbrado'],
+            'RFC del proveedor de certificación' => stamp[:certifier] }.compact
+  seals = { 'Sello digital del emisor' => stamp[:seal], 'Sello digital del SAT' => stamp[:sat_seal],
+            'Cadena original del complemento de certificación digital del SAT' => stamp[:chain] }.compact
+%>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <%= head([issuer[:facts]['RFC'], folio || row['uuid']].join(' ')) %>
+  <style>@page { size: letter; margin: 1.5cm; }</style>
+</head>
+<body>
+  <div class="print-bar"><a href="<%= ledger_path("/facturas/#{row['uuid']}") %>">‹ <%= h(other_party(row)) %></a><button type="button" class="primary" onclick="print()">Imprimir o guardar como PDF</button></div>
+  <main class="document printed">
+    <header>
+      <div>
+        <p class="label">Emisor</p>
+        <h1><%= h(issuer[:name] || issuer[:facts]['RFC']) %></h1>
+        <%= detail_facts(issuer[:facts]) %>
+      </div>
+      <div class="box">
+        <p class="kind"><%= h(printed_kind(row)) %></p>
+        <%= detail_facts(head_facts) %>
+      </div>
+    </header>
+    <section class="receiver">
+      <p class="label">Receptor</p>
+      <p class="name"><%= h(receiver[:name] || receiver[:facts]['RFC']) %></p>
+      <%= detail_facts(receiver[:facts], 'wide') %>
+    </section>
+    <%= detail_facts(terms, 'wide') %>
+    <% detail.sections.each do |part| %>
+      <% unless part[:kind] == :concepts %><h2><%= h(part[:title]) %></h2><% end %>
+      <%= detail_section(part) %>
+    <% end %>
+    <div class="end">
+      <p class="words"><% if words %><span class="label">Importe con letra</span><%= h(words) %><% end %></p>
+      <%= detail_facts(detail.totals, 'sums') %>
+    </div>
+    <footer>
+      <div class="check">
+        <%= qr_svg(stamp[:url]) if stamp[:url] %>
+        <%= detail_facts(check) %>
+      </div>
+      <%= detail_facts(seals, 'seals') %>
+      <p class="legend">Este documento es una representación impresa de un CFDI</p>
+    </footer>
+  </main>
+</body>
+</html>

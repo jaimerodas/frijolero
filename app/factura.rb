@@ -106,5 +106,34 @@ module Frijolero
         %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(uuid)}</a>)
       end
     end
+
+    # The parts of a CfdiDetail as HTML, for the page of a document and for its printed representation.
+    helpers do
+      # A list of label and value.
+      def detail_facts(pairs, kind = nil)
+        return '' if pairs.empty?
+
+        items = pairs.map { |label, value| "<div><dt>#{h(label)}</dt><dd>#{detail_value(value)}</dd></div>" }
+        %(<dl class="facts#{" #{kind}" if kind}">#{items.join}</dl>)
+      end
+
+      # A table. A column with no value in any row does not show.
+      def detail_table(heads, rows)
+        shown = (1...heads.size).select { |i| rows.any? { |row| row[i] } }
+        head = shown.map { |i| %(<th class="amount">#{h(heads[i])}</th>) }
+        body = rows.map { |cells| detail_row(heads, cells, shown) }
+        %(<div class="table-wrap"><table class="parties"><thead><tr><th>#{h(heads[0])}</th>#{head.join}</tr></thead>) +
+          "<tbody>#{body.join}</tbody></table></div>"
+      end
+
+      def detail_row(heads, cells, shown)
+        rest = shown.map { |i| %(<td class="amount" data-label="#{h(heads[i])}">#{detail_value(cells[i])}</td>) }
+        %(<tr><th scope="row">#{detail_value(cells[0])}</th>#{rest.join}</tr>)
+      end
+
+      def detail_section(part)
+        "#{detail_facts(part[:facts], 'wide')}#{detail_table(part[:heads], part[:rows]) unless part[:rows].empty?}"
+      end
+    end
   end
 end

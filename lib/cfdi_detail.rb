@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'uri'
+
 module Frijolero
   # What the page of one tax document shows, read from its XML when the page opens. The
   # rows of `cfdis` keep only what the sums of the year need, and the XML has the rest:
@@ -12,10 +14,14 @@ module Frijolero
   #   both. `kind` says what the section is, so that a page can choose where it goes:
   #   :concepts, :related, :payroll (the facts of a payroll receipt), :payroll_lines,
   #   :payment, :withheld, and :other for any other complement.
+  # - `stamp`: what a printed representation adds, each a String or nil: the number of the
+  #   issuer's `certificate` and its `seal`, the `sat_certificate` and the `sat_seal`, the
+  #   `certifier` (an RFC), the original string of the SAT's stamp (`chain`), and `url`, the
+  #   address of the SAT's check of a CFDI, which goes into its QR code.
   #
   # A value is a String, an Integer (money, in millionths), { uuid: } (another document,
   # which the page links when the ledger has it) or [value, note].
-  CfdiDetail = Data.define(:folio, :parties, :facts, :sections, :totals)
+  CfdiDetail = Data.define(:folio, :parties, :facts, :sections, :totals, :stamp)
 
   class CfdiDetail
     # The XML goes through the checks of the intake (CfdiDocument.root) before the parser.
@@ -32,7 +38,22 @@ module Frijolero
     module Reader
       include CfdiDocument::Xml
 
+      # The stamp of a retención 1.0 is version 1.0: its names start in lower case, and it
+      # has no certifier.
+      SEALS = { sat_certificate: %w[NoCertificadoSAT noCertificadoSAT], sat_seal: %w[SelloSAT selloSAT],
+                certifier: 'RfcProvCertif' }.freeze
+      # The original string of the stamp, in the order of the SAT's rule. `Leyenda` is optional.
+      CHAIN = [%w[Version version], 'UUID', 'FechaTimbrado', 'RfcProvCertif', 'Leyenda', %w[SelloCFD selloCFD],
+               %w[NoCertificadoSAT noCertificadoSAT]].freeze
+
       private
+
+      def seals(root)
+        stamp = stamp(root)
+        chain = CHAIN.filter_map { |names| value(stamp, names) }
+        texts(stamp, SEALS).merge(certificate: value(root, 'NoCertificado', 'NumCert'), seal: value(root, 'Sello'),
+                                  chain: "||#{chain.join('|')}||")
+      end
 
       def cell(label, element, name)
         names = Array(name)
@@ -69,17 +90,29 @@ module Frijolero
       STAMP = { 'Folio fiscal' => 'UUID', 'Timbrado' => 'FechaTimbrado' }.freeze
       CONCEPT = { 'Cantidad' => 'Cantidad', 'Unidad' => %w[Unidad ClaveUnidad], 'Precio unitario' => :ValorUnitario,
                   'Descuento' => :Descuento, 'Importe' => :Importe }.freeze
+      VERIFY = 'https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx'
 
       class << self
         def read(root)
           complement = child(root, 'Complemento')
-          CfdiDetail.new(folio: [value(root, 'Serie'), value(root, 'Folio')].compact.join(' '),
-                         parties: parties(root), facts: facts(root, FACTS).merge(facts(stamp(root), STAMP)),
+          CfdiDetail.new(folio: folio(root), parties: parties(root),
+                         facts: facts(root, FACTS).merge(facts(stamp(root), STAMP)),
                          sections: [concepts(root), *related(root), *Complements.sections(complement)],
-                         totals: totals(root))
+                         totals: totals(root), stamp: seals(root).merge(url: url(root)))
         end
 
         private
+
+        def folio(root) = [value(root, 'Serie'), value(root, 'Folio')].compact.join(' ')
+
+        # What the QR code of Anexo 20 holds: the address of the SAT's check with the folio
+        # fiscal, both RFC, the total as the document writes it, and the last eight
+        # characters of the issuer's seal.
+        def url(root)
+          rfcs = %w[Emisor Receptor].map { |name| URI.encode_www_form_component(value(child(root, name), 'Rfc')) }
+          "#{VERIFY}?id=#{value(stamp(root), 'UUID')}&re=#{rfcs.first}&rr=#{rfcs.last}&tt=#{value(root, 'Total')}" \
+            "&fe=#{value(root, 'Sello').to_s.chars.last(8).join}"
+        end
 
         def parties(root)
           [party('Emisor', child(root, 'Emisor'), 'Nombre', ISSUER),
@@ -163,7 +196,7 @@ module Frijolero
           CfdiDetail.new(folio: value(root, 'FolioInt').to_s, parties: parties(root),
                          facts: facts(root, FACTS).merge(period(child(root, 'Periodo')), facts(stamp(root), STAMP)),
                          sections: [withheld(totals), *Complements.sections(child(root, 'Complemento'))],
-                         totals: facts(totals, TOTALS))
+                         totals: facts(totals, TOTALS), stamp: seals(root))
         end
 
         private

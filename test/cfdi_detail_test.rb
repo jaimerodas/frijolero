@@ -107,6 +107,41 @@ class CfdiDetailTest < Minitest::Test
     assert_equal %i[withheld other], kinds.call('intereses')
   end
 
+  # What a printed representation adds: the certificates, the seals, the original string of
+  # the stamp and the address of the SAT's check, with the RFC safe for a URL.
+  def test_an_invoice_gives_its_stamp_and_the_address_of_its_check
+    stamp = read('ingreso').stamp
+
+    assert_equal({ certificate: '00001000000000000001', sat_certificate: '00001000000000000000', seal: 'x',
+                   sat_seal: 'x', certifier: 'AAA010101AAA' }, stamp.slice(:certificate, :sat_certificate, :seal,
+                                                                           :sat_seal, :certifier))
+    assert_equal '||1.1|AAAAAAAA-0000-4000-8000-000000000001|2025-03-10T10:00:00|AAA010101AAA|x|' \
+                 '00001000000000000000||', stamp[:chain]
+    assert_equal 'https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx' \
+                 '?id=AAAAAAAA-0000-4000-8000-000000000001&re=TIE010101AB2&rr=PEPJ800101AB1&tt=1044.00&fe=x',
+                 stamp[:url]
+  end
+
+  def test_the_address_of_the_check_has_the_end_of_the_seal_and_an_rfc_that_is_safe
+    changed = File.read(fixture_path('cfdi/ingreso.xml'), encoding: 'UTF-8')
+                  .sub('Sello="x"', 'Sello="abcdefghij/+k="').sub('Rfc="TIE010101AB2"', 'Rfc="T&amp;Ñ010101AB2"')
+
+    assert_operator Frijolero::CfdiDetail.read(changed).stamp[:url], :end_with?,
+                    '&re=T%26%C3%91010101AB2&rr=PEPJ800101AB1&tt=1044.00&fe=ghij/+k='
+  end
+
+  # The first version of the stamp names its attributes in lower case and has no certifier.
+  # A retención has no address: the format of its QR code was not found to check.
+  def test_a_retencion_gives_its_stamp_in_both_versions
+    old = read('renta').stamp
+
+    assert_equal '||1.0|aaaaaaaa-0000-4000-8000-000000000007|2025-09-03T06:24:12|x|00001000000000000000||',
+                 old[:chain]
+    assert_equal ['00001000000000000007', '00001000000000000000', nil], old.values_at(:certificate, :sat_certificate,
+                                                                                      :url)
+    assert_equal '00001000000000000006', read('intereses').stamp[:certificate]
+  end
+
   def test_it_makes_the_checks_of_the_intake
     doctype = xml('ingreso').sub('<cfdi:Comprobante', '<!DOCTYPE x [<!ENTITY a "b">]><cfdi:Comprobante')
 

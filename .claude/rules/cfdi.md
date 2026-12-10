@@ -2,6 +2,8 @@
 paths:
   - "app/facturas.rb"
   - "app/factura.rb"
+  - "app/factura_impresa.rb"
+  - "lib/amount_words.rb"
   - "app/views/factura*.erb"
   - "app/views/_facturas_head.erb"
   - "lib/cfdi_document.rb"
@@ -104,7 +106,18 @@ A transaction of the ledger names its tax documents in one line of metadata: `cf
   - A payroll receipt, a payment receipt and a retención have their own sections. Any other complement (a charity's permit, dividends, an airline's charges) is the list of its attributes, with a Spanish label when `CfdiCatalogs::LABELS` has one and the name of the XML when not. There a value with two to six decimals shows as money.
   - `CfdiCatalogs` names the codes of the SAT's catalogs (payment form, use, régimen). A code that it lacks shows as it is. The "Tipo de pago" of a retención shows its code: its catalog was not found to check the names.
   - When the bucket or the file fails, the answer is a 502 with the same page, which says so and keeps what the row has.
-  - The page does not show the seals, the certificate numbers or the QR code, so it is not the SAT's printed representation. `@media print` hides the top bar and the row of links, so the browser's print gives the document alone, with "Datos fiscales" closed. The printed representation is its own page, not built yet.
+  - The page does not show the seals, the certificate numbers or the QR code. Its "Imprimir" goes to the printed representation. `@media print` still hides the top bar and the row of links, for a person who prints this page with the browser.
+- `/facturas/<uuid>/impresa` is the printed representation of one document (`app/factura_impresa.rb`, December 2026). The service of the SAT gives no PDF, so for many documents this page is the only way to paper. The browser prints it or saves it as a PDF: the app makes no PDF.
+  - The `document` helper is its gate too. When the bucket or the file fails, it redirects to the page of the document, which says so.
+  - It has the document in full, which the page of the document folds or leaves out: both parties with their facts, the folio, the concepts with the SAT's codes and the unit, every section, the sums, and the total in words (`AmountWords`, for an invoice with a currency).
+  - Its foot has what a printed representation needs, from `CfdiDetail#stamp`: the QR code, the numbers of the issuer's and the SAT's certificates, the date of certification, the RFC of the certifier, both seals, the original string of the SAT's stamp, and the legend "Este documento es una representación impresa de un CFDI".
+  - The QR code holds the address of the SAT's check: `id` (the folio fiscal), `re` and `rr` (both RFC, escaped), `tt` (the total as the document writes it) and `fe` (the last eight characters of the issuer's seal). `rqrcode_core` gives the modules and `qr_svg` writes them as one SVG path, so the page needs no script and no image. Its side is 3 cm. A decode of the page's code with macOS gave back the address.
+  - Not checked against the SAT's own text: the format of the address comes from a third-party page that cites Anexo 20, and the SAT's PDF did not answer. No real document was sent to the SAT's check. The first real document that a person prints is the test: scan its code.
+  - A retención has no QR code. Its check is another service of the SAT, and the format of its address was not found. It prints with its seals and its folio fiscal.
+  - The stamp of a retención 1.0 is version 1.0: its names start in lower case and it has no certifier (`Reader::SEALS`, `CHAIN`).
+  - The title of the page is the RFC of the issuer and the folio (or the UUID), because the browser names the saved file with it.
+  - The page says nothing of a cancelled document: nothing sets that status yet. The QR code leads to the SAT's answer.
+  - Checked in Chrome's print to PDF: an invoice of two concepts takes one letter page, one of 35 breaks between rows, and a payroll receipt of two blocks takes two pages. Not checked: Safari, and paper.
 - `/facturas/<uuid>/xml` redirects to the file in the bucket, for a UUID that has a row in the current ledger. On disk, the `/pdfs/*` route serves it with the type of its extension.
 - The names of the catalogs (`RETENTION_TYPES`, `DEDUCTIONS`) come from the SAT's c_CveRetenc and c_UsoCFDI.
 - The tables have the class `parties` (see `ui-design.md`).

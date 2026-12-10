@@ -627,6 +627,88 @@ class FacturasTest < Minitest::Test
     assert_ledger_links(last_response.body)
   end
 
+  # The printed representation: the document in full, with what paper needs to stand for
+  # it: the QR code of the SAT's check, the certificates, the seals, the original string of
+  # the stamp, the total in words and the legend.
+  def test_a_document_has_its_printed_representation
+    store('ingreso')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001/impresa', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_ledger_links(last_response.body)
+    assert_includes last_response.body, '<title>TIE010101AB2 A 17</title>', 'the name of the saved file'
+    assert_includes last_response.body, %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001">)
+    refute_includes last_response.body, 'class="topbar"'
+    assert_includes main, '<h1>TIENDA DE EJEMPLO &amp; HIJOS</h1>'
+    assert_includes main, '<p class="kind">Factura</p>'
+    assert_includes main, '<div><dt>Folio</dt><dd>A 17</dd></div>' \
+                          '<div><dt>Folio fiscal</dt><dd>AAAAAAAA-0000-4000-8000-000000000001</dd></div>' \
+                          '<div><dt>Fecha de emisión</dt><dd>2025-03-10 09:58:12</dd></div>'
+    assert_includes main, '<p class="name">JUAN PEREZ PEREZ</p>'
+    assert_includes main, '<span class="note">53131600 · 1_B000000001_1</span>', 'the codes of the SAT'
+    assert_includes main, cell('Unidad', 'H87')
+    assert_includes main, '<span class="label">Importe con letra</span>Mil cuarenta y cuatro pesos 00/100 M.N.</p>'
+    assert_includes main, '<div><dt>Total</dt><dd>1,044.00</dd></div>'
+    assert_match(/<svg class="qr" viewBox="0 0 \d+ \d+"[^>]*><path d="(M\d+ \d+h1v1h-1z)+"/, main)
+    assert_includes main, '<div><dt>Certificado del emisor</dt><dd>00001000000000000001</dd></div>' \
+                          '<div><dt>Certificado del SAT</dt><dd>00001000000000000000</dd></div>' \
+                          '<div><dt>Fecha y hora de certificación</dt><dd>2025-03-10 10:00:00</dd></div>' \
+                          '<div><dt>RFC del proveedor de certificación</dt><dd>AAA010101AAA</dd></div>'
+    assert_includes main, '<dt>Sello digital del emisor</dt><dd>x</dd>'
+    assert_includes main, '<dt>Sello digital del SAT</dt><dd>x</dd>'
+    assert_includes main, '<dt>Cadena original del complemento de certificación digital del SAT</dt>' \
+                          '<dd>||1.1|AAAAAAAA-0000-4000-8000-000000000001|2025-03-10T10:00:00|AAA010101AAA|x|' \
+                          '00001000000000000000||</dd>'
+    assert_includes main, '<p class="legend">Este documento es una representación impresa de un CFDI</p>'
+  end
+
+  # The page of a document leads to it.
+  def test_a_document_links_to_its_printed_representation
+    store('ingreso')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001/impresa">Imprimir</a>)
+  end
+
+  # A retención prints with its seals and no QR code: the format of its code was not found to
+  # check. A payment receipt and a retención have no total in words.
+  def test_a_retencion_prints_without_a_qr_code
+    store('intereses', 'pago')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000006/impresa', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_includes main, '<p class="kind">Constancia de retenciones: Intereses</p>'
+    assert_includes main, '<h2>Impuestos retenidos</h2>'
+    assert_includes main, '<dt>Certificado del emisor</dt><dd>00001000000000000006</dd>'
+    refute_includes main, '<svg'
+    refute_includes main, 'Importe con letra'
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000005/impresa', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_includes main, '<p class="kind">Recibo de pago</p>'
+    assert_includes main, '<svg class="qr"'
+    refute_includes main, 'Importe con letra'
+  end
+
+  # The gate of the page of a document is the gate of this one, and a file that fails goes
+  # to that page, which says so.
+  def test_the_printed_representation_is_for_a_document_of_the_ledger
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001/impresa', {}, in_ledger
+
+    assert_equal 404, last_response.status
+
+    store('ingreso')
+    File.delete(@pdfs.path('frijolero/cfdi/aaaaaaaa-0000-4000-8000-000000000001.xml'))
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001/impresa', {}, in_ledger
+
+    assert_equal 302, last_response.status
+    assert_equal "#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001", URI(last_response.location).path
+  end
+
   # The way from a transaction to its documents: a row of a statement names each one by its
   # other party. A UUID that the ledger has no document for is text.
   def test_a_row_of_a_statement_links_to_its_documents

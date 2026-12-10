@@ -40,6 +40,7 @@ GEM
     rake (13.4.2)
     regexp_parser (2.13.4)
     rexml (3.4.4)
+    rqrcode_core (2.1.0)
     rubocop (1.93.0)
       json (>= 2.3)
       language_server-protocol (~> 3.17.0.2)
@@ -87,6 +88,7 @@ DEPENDENCIES
   rack-test
   rake (~> 13.0)
   rexml (~> 3.4)
+  rqrcode_core (~> 2.0)
   rubocop
   sinatra (~> 4.0)
   sqlite3 (~> 2.10)
