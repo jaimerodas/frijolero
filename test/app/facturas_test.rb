@@ -31,6 +31,14 @@ class FacturasTest < Minitest::Test
   def main = last_response.body[%r{<main>.*</main>}m]
   def cell(label, text) = %(<td class="amount" data-label="#{label}">#{text}</td>)
 
+  # `count` constancias of rent, each of another issuer: FON010110AB7, FON010111AB7, ...
+  def rents(count)
+    count.times do |i|
+      xml = xml('renta').sub('FON010101AB7', "FON0101#{i + 10}AB7").sub('8000-000000000007', "8000-0000000001#{i + 10}")
+      Frijolero::Cfdis.store(xml, pdfs: @pdfs)
+    end
+  end
+
   def send_xml(body, scope: 'cfdi')
     post '/api/cfdi', body, 'CONTENT_TYPE' => 'application/xml', 'frijolero.api_scope' => scope
     JSON.parse(last_response.body)
@@ -122,6 +130,40 @@ class FacturasTest < Minitest::Test
 
     assert_equal ['Sueldos y salarios', 'Intereses y otras retenciones'], main.scan(%r{<h2>(.*?)</h2>}).flatten
     refute_includes main, 'interés nominal', 'the note about interest goes with a row of interest'
+  end
+
+  # Crowdfunding gives one issuer per project. One row more than the ten would be an
+  # "Otros" of one row, so eleven rows show whole.
+  def test_a_long_table_shows_its_ten_largest_rows_and_adds_up_the_rest
+    rents(11)
+    get '/facturas', {}, in_ledger
+
+    refute_includes main, 'Otros'
+    assert_includes main, 'FON010120AB7'
+
+    rents(13)
+    get '/facturas', {}, in_ledger
+
+    assert_equal 10, main.scan(/>FON0101\d\dAB7</).size
+    refute_includes main, 'FON010120AB7'
+    others = %(<a href="#{LEDGER_ROOT}/facturas?period=2025&amp;todas=1">Otros 3 renglones</a>)
+    sums = { 'Documentos' => 3, 'Monto' => '369.72', 'Interés real' => '', 'Pérdida' => '0.00',
+             'ISR retenido' => '36.96', 'IVA retenido' => '59.13' }
+    assert_includes main, %(<tr><th scope="row">#{others}</th>#{sums.map { |label, sum| cell(label, sum) }.join}</tr>)
+    assert_includes main, '<tr class="total"><th scope="row">Total</th>' \
+                          "#{cell('Documentos', 13)}#{cell('Monto', '1,602.12')}"
+    assert_ledger_links(last_response.body)
+  end
+
+  def test_otros_opens_every_row_with_a_way_back
+    rents(13)
+
+    get '/facturas', { todas: '1' }, in_ledger
+
+    assert_equal 13, main.scan(/>FON0101\d\dAB7</).size
+    refute_includes main, 'Otros'
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas?period=2025">Ver solo los 10 mayores</a>)
+    assert_includes main, cell('Monto', '1,602.12')
   end
 
   # A year of plain purchases: its documents are in the list.

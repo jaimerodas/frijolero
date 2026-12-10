@@ -1,13 +1,23 @@
 <%
   # One table of the tax year: `columns` is { key of the row => heading }, and the first
   # cell of each row is its link to the list. With more than one row, a last row adds them up.
+  # A table of more than `top` rows shows its first `top` and a row "Otros" that adds up the
+  # rest and opens them (`all`). One row more than `top` shows whole: an "Otros" of one row
+  # would take the same room.
+  top = 10
+  here = ->(**more) { h(ledger_path("/facturas?#{Rack::Utils.build_query({ period: year }.merge(more))}")) }
   table = lambda do |rows, first, columns, &label|
-    cells = ->(row) { columns.map { |key, heading| %(<td class="amount" data-label="#{h(heading)}">#{row[key] ? pesos(row[key]) : ''}</td>) }.join }
-    total = columns.to_h { |key, _| [key, rows.sum { |row| row[key].to_i }] }
-    body = rows.map { |row| %(<tr><th scope="row">#{label.(row)}</th><td class="amount" data-label="Documentos">#{row[:count]}</td>#{cells.(row)}</tr>) }
-    foot = %(<tr class="total"><th scope="row">Total</th><td class="amount" data-label="Documentos">#{rows.sum { |row| row[:count] }}</td>#{cells.(total)}</tr>) if rows.size > 1
+    long = rows.size > top + 1
+    rest = long && !all ? rows.drop(top) : []
+    sums = ->(group) { columns.to_h { |key, _| [key, (group.sum { |row| row[key].to_i } if group.any? { |row| row[key] })] } }
+    cells = ->(group) { sums.(group).map { |key, sum| %(<td class="amount" data-label="#{h(columns[key])}">#{pesos(sum) if sum}</td>) }.join }
+    line = ->(head, group, attrs = '') { %(<tr#{attrs}><th scope="row">#{head}</th><td class="amount" data-label="Documentos">#{group.sum { |row| row[:count] }}</td>#{cells.(group)}</tr>) }
+    body = rows.first(rows.size - rest.size).map { |row| line.(label.(row), [row]) }
+    body << line.(%(<a href="#{here.(todas: 1)}">Otros #{rest.size} renglones</a>), rest) if rest.any?
+    body << line.('Total', rows, ' class="total"') if rows.size > 1
     heads = [first, 'Documentos', *columns.values].each_with_index.map { |heading, i| %(<th#{' class="amount"' if i.positive?}>#{h(heading)}</th>) }
-    %(<div class="table-wrap"><table class="parties"><thead><tr>#{heads.join}</tr></thead><tbody>#{body.join}#{foot}</tbody></table></div>)
+    fewer = %(<p class="note"><a href="#{here.()}">Ver solo los #{top} mayores</a></p>) if long && all
+    %(<div class="table-wrap"><table class="parties"><thead><tr>#{heads.join}</tr></thead><tbody>#{body.join}</tbody></table></div>#{fewer})
   end
   party = ->(row, **filters) { %(<a href="#{h(list_path(year, **filters))}">#{h(row[:name])}</a>) }
 %>

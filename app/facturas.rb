@@ -31,7 +31,8 @@ module Frijolero
     get '/facturas' do
       years = Cfdis.years(Ledger.current.id)
       year = tax_year(years)
-      erb :facturas, locals: { years: years, year: year, summary: year && Cfdis.year(Ledger.current.id, year) }
+      erb :facturas, locals: { years: years, year: year, summary: year && Cfdis.year(Ledger.current.id, year),
+                               all: params[:todas] == '1' }
     end
 
     get '/facturas/lista' do
