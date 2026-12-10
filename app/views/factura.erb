@@ -4,6 +4,13 @@
   issued = row['direction'] == 'emitido'
   title = document_type(row)
   folio = detail && detail.folio[/.+/]
+  # The way back and the arrows keep the filters of the list that the person came from.
+  keep = list_keep
+  step = lambda do |other, label, glyph|
+    next %(<span aria-hidden="true">#{glyph}</span>) unless other
+
+    %(<a href="#{h(document_path(other['uuid'], **keep))}" aria-label="#{label}">#{glyph}</a>)
+  end
   facts = lambda do |pairs, kind = nil|
     next '' if pairs.empty?
 
@@ -28,12 +35,12 @@
 <body>
   <%= topbar %>
   <main class="document">
-    <div class="account-nav"><a href="<%= h(list_path(row['year'])) %>">‹ Lista de <%= row['year'] %></a><nav class="tabs" aria-label="Archivo"><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>">XML</a></nav></div>
+    <div class="account-nav"><a href="<%= h(list_path(row['year'], **keep)) %>">‹ Documentos de <%= row['year'] %></a><nav class="tabs" aria-label="Documento"><span class="period"><%= step.(around[:earlier], 'Anterior', '&lsaquo;') %><%= step.(around[:later], 'Siguiente', '&rsaquo;') %></span><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>">XML</a></nav></div>
     <header class="page-head">
       <hgroup>
         <h1><%= h(title) %></h1>
         <p class="note"><% if folio %>Folio <%= h(folio) %> · <% end %><%= issued ? 'Emitida' : 'Recibida' %> el <%= h(row['issued_at'][0, 10]) %><% if row['status'] == 'cancelado' %> · cancelada<% end %></p>
-        <% unless links.empty? %><p class="note">En el ledger: <%= links.map { |link| %(<a href="#{h(ledger_path("/files/#{Rack::Utils.escape_path(link[:file])}"))}#L#{link[:line]}">#{h("#{link[:date]} #{link[:text]}".strip)}</a>) }.join(' · ') %></p><% end %>
+        <% unless links.empty? %><p class="note">En el ledger: <%= links.map { |link| %(<a href="#{h(link_path(link))}">#{h("#{link[:date]} #{link[:text]}".strip)}</a>) }.join(' · ') %></p><% end %>
       </hgroup>
       <% unless row['currency'] == 'XXX' %><data value="<%= row['total'] %>"><%= pesos(row['total']) %> <%= h(row['currency']) %></data><% end %>
     </header>

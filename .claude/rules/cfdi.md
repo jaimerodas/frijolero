@@ -1,6 +1,7 @@
 ---
 paths:
   - "app/facturas.rb"
+  - "app/factura.rb"
   - "app/views/factura*.erb"
   - "app/views/_facturas_head.erb"
   - "lib/cfdi_document.rb"
@@ -19,7 +20,7 @@ paths:
   - "test/fixtures/cfdi/*"
 ---
 
-# Facturas (`app/facturas.rb`, `lib/cfdis.rb`, `lib/cfdi_document.rb`)
+# Facturas (`app/facturas.rb`, `app/factura.rb`, `lib/cfdis.rb`, `lib/cfdi_document.rb`)
 
 A ledger keeps the tax documents of one person: the CFDI that they issued and received (invoices, payroll receipts, payment receipts) and the CFDI de retenciones that they received (interest, dividends, rent). The page shows what the documents say. It calculates no tax, and nothing here writes to the ledger repo.
 
@@ -83,11 +84,17 @@ A transaction of the ledger names its tax documents in one line of metadata: `cf
   - A figure of deductions that is zero does not show. A year where every figure is zero (purchases only) has no figures.
   - Each figure says what it adds up in its `title`. The page has no paragraph for that (the person asked to remove it in December 2026).
 - Every foreign client has the RFC `XEXX010101000`, so the issued invoices group those by name, without its case and punctuation. A credit note (E) takes away, and a payment receipt (P) adds nothing.
-- The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar.
-- `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value.
+- The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar. The title nav has two pages, "Año fiscal" and "Documentos".
+- `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso`, `rfc`, `sin_ligar` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value. `list_keep` gives the same filters as the URL names them (`LIST_PARAMS`), for the year menu, the form and each link that keeps them.
+  - `rfc` is a party, by its whole RFC on either side (`App::RFC`). The tables of the tax year link with it. Every foreign client has one RFC, so those rows link with `q` and the name.
+  - A list of one party is one level under the tax year: its first row is "‹ Año fiscal 2025", and its title is the name of the party, from its latest document of the year, or the RFC when the year has none. Each row there leads with its first concept, because every row has the same name.
+  - A row shows the first concept of its document in a short form (`CfdiMatch.texts` and `.narration`), after the RFC.
+  - A row whose document a transaction names has the status "en el ledger", a link to the line of the first one (`link_path`). A row without one has no status: most documents never get a link. `sin_ligar=1` leaves those rows out. That filter is in Ruby (`list_rows`), because the ledger keeps the links and the database does not.
+  - A filtered list of more than one row ends with its total in pesos, when its rows are all issued or all received. A credit note takes away, and a cancelled document counts in nothing.
   - `q` reads the RFC and the name of both parties, the folio fiscal and the descriptions of the concepts (`Cfdis::SEARCH`). The folio of the issuer is only in the XML, so `q` does not read it.
   - A search looks in the year of the page. When other years have results, one line under the list names each year with its count (`other_years`, one query for each year), and links to the same search there.
-- `/facturas/<uuid>` is one document in full, and each row of the list links to it. `CfdiDetail.read` makes it from the XML, which the page reads from the bucket each time it opens (`get` of `S3` and `LocalPdfs`). The rows keep only what the sums need, so the folio, the prices of the concepts, the pay period and the invoices that a payment pays are only in the XML. More columns would need a migration and a second read of every file for each new field.
+- `/facturas/<uuid>` is one document in full, and each row of the list links to it. It is in `app/factura.rb`, which loads after `app/facturas.rb`: its route would take `/facturas/lista`.
+  - A link from a list carries the filters of that list (`document_path`). The page gives them back: its way back goes to that list, and its arrows go to the documents before and after it there (`neighbors`, from `list_rows` of its year). The list has the latest first, so "‹" is the next row. A link with no filters, as from the journal, has the whole year as its list. `CfdiDetail.read` makes it from the XML, which the page reads from the bucket each time it opens (`get` of `S3` and `LocalPdfs`). The rows keep only what the sums need, so the folio, the prices of the concepts, the pay period and the invoices that a payment pays are only in the XML. More columns would need a migration and a second read of every file for each new field.
   - The `document` helper is the gate of this page and of the XML route: the UUID must have the shape of one and a row in the current ledger, before anything reads the bucket. The XML then passes `CfdiDocument.root`, the same checks as at the intake, before REXML.
   - `CfdiDetail` gives values and no HTML: a String, an Integer (money), `{ uuid: }` or `[value, note]`. `detail_value` writes each one, and links a UUID only when the ledger has that document.
   - A payroll receipt, a payment receipt and a retención have their own sections. Any other complement (a charity's permit, dividends, an airline's charges) is the list of its attributes, with a Spanish label when `CfdiCatalogs::LABELS` has one and the name of the XML when not. There a value with two to six decimals shows as money.

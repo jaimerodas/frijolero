@@ -85,12 +85,14 @@ module Frijolero
       end
 
       # The documents of one tax year, the latest first. The filters: `direction`, `type` (a
-      # key of TYPES), `use` (a UsoCFDI) and `query` (a part of what SEARCH reads).
+      # key of TYPES), `use` (a UsoCFDI), `party` (the RFC of either party, whole) and `query`
+      # (a part of what SEARCH reads). Any other key is ignored.
       def list(ledger_id, year, filters = {})
         kind, code = TYPES[filters[:type]]
-        query = filters[:query] && "%#{filters[:query].to_s.gsub(/[\\%_]/) { |char| "\\#{char}" }}%"
+        query = like(filters[:query])
         where = { 'ledger_id = ?' => ledger_id, 'year = ?' => year, 'direction = ?' => filters[:direction],
                   'kind = ?' => kind, 'type = ?' => code, 'use = ?' => filters[:use],
+                  '? IN (issuer_rfc, receiver_rfc)' => filters[:party],
                   SEARCH => query && ([query] * SEARCH.count('?')) }.compact
         DB.execute("SELECT * FROM cfdis WHERE #{where.keys.join(' AND ')} ORDER BY issued_at DESC, uuid",
                    *where.values.flatten)
@@ -112,6 +114,9 @@ module Frijolero
       end
 
       private
+
+      # `text` as a part of a LIKE, with its own % and _ escaped. nil for no text.
+      def like(text) = text && "%#{text.to_s.gsub(/[\\%_]/) { |char| "\\#{char}" }}%"
 
       def row_of(document)
         document.fields.merge(ledger_id: Ledger.current.id, direction: direction(document.fields),

@@ -109,6 +109,9 @@ class CfdisTest < Minitest::Test
     assert_equal [2], list.call(use: 'D01')
     assert_equal [5], list.call(query: 'telefonos')
     assert_equal [6], list.call(query: 'BAN010101AB6', type: 'R')
+    assert_equal [1], list.call(party: 'TIE010101AB2'), 'the documents of one party, by its whole RFC'
+    assert_empty list.call(party: 'TIE0')
+    assert_equal [6, 4, 7, 2, 5, 3, 1], list.call(unlinked: true), 'a key of the page is ignored'
     assert_equal [1], list.call(query: 'rollos'), 'what a document says was bought'
     assert_equal [2], list.call(query: '8000-000000000002'), 'a part of the folio fiscal'
     assert_empty list.call(query: '%')

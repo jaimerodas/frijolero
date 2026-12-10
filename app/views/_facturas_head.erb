@@ -1,6 +1,8 @@
 <%
   # `keep` are the filters of the list, which the year menu and its arrows carry to the other
   # year. An arrow with no year to go to is a grey glyph, as in the period of Reportes.
+  # `party` is the name of the one party of the list. Such a list is one level under the tax
+  # year, as an account page is under Cuentas: the way back, then the name with the year menu.
   path = request.path_info
   index = years.index(year)
   step = lambda do |other, label, glyph|
@@ -8,27 +10,29 @@
 
     %(<a href="#{h(ledger_path(path))}?#{h(Rack::Utils.build_query({ period: other }.merge(keep)))}" aria-label="#{label}">#{glyph}</a>)
   end
+  kept = keep.map { |key, value| %(<input type="hidden" name="#{h(key)}" value="#{h(value)}">) }.join
+  options = years.map { |option| %(<option value="#{option}"#{' selected' if option == year}>#{option}</option>) }.join
+  period = year && %(<form method="get" action="#{h(ledger_path(path))}" class="period">) +
+                   step.(index && years[index + 1], 'Anterior', '&lsaquo;') + kept +
+                   %(<select name="period" aria-label="Año fiscal">#{options}</select>) +
+                   step.(index&.positive? && years[index - 1], 'Siguiente', '&rsaquo;') + '</form>'
 %>
-<div class="title">
-  <nav aria-label="Facturas">
-    <% { '/facturas' => 'Año fiscal', '/facturas/lista' => 'Lista' }.each do |href, label| %>
-      <% if path == href %><h1><%= label %></h1><% else %><a href="<%= h(ledger_path(href)) %><%= "?period=#{year}" if year %>"><%= label %></a><% end %>
-    <% end %>
-  </nav>
-</div>
-<% if year %>
-  <div class="toolbar">
-    <form method="get" action="<%= h(ledger_path(path)) %>" class="period">
-      <%= step.(index && years[index + 1], 'Anterior', '&lsaquo;') %>
-      <% keep.each do |key, value| %><input type="hidden" name="<%= h(key) %>" value="<%= h(value) %>"><% end %>
-      <select name="period" aria-label="Año fiscal">
-        <% years.each do |option| %><option value="<%= option %>"<% if option == year %> selected<% end %>><%= option %></option><% end %>
-      </select>
-      <%= step.(index&.positive? && years[index - 1], 'Siguiente', '&rsaquo;') %>
-    </form>
-  </div>
-<% elsif !Frijolero::Ledger.current.rfc %>
-  <p>Este ledger todavía no dice de quién son sus facturas. Pon el RFC en la <a href="<%= ledger_path('/ledger') %>">configuración</a>.</p>
+<% if party && year %>
+  <div class="account-nav"><a href="<%= h(ledger_path('/facturas')) %>?period=<%= year %>">‹ Año fiscal <%= year %></a></div>
+  <div class="account-head"><h1><%= h(party) %></h1><div class="controls"><%= period %></div></div>
 <% else %>
-  <p>Este ledger no tiene facturas. Crea un <a href="<%= ledger_path('/tokens') %>">token</a> para subir facturas y corre <code>bin/cfdi</code> en tu computadora: baja tus CFDI del SAT y los manda aquí.</p>
+  <div class="title">
+    <nav aria-label="Facturas">
+      <% { '/facturas' => 'Año fiscal', '/facturas/lista' => 'Documentos' }.each do |href, label| %>
+        <% if path == href %><h1><%= label %></h1><% else %><a href="<%= h(ledger_path(href)) %><%= "?period=#{year}" if year %>"><%= label %></a><% end %>
+      <% end %>
+    </nav>
+  </div>
+  <% if year %>
+    <div class="toolbar"><%= period %></div>
+  <% elsif !Frijolero::Ledger.current.rfc %>
+    <p>Este ledger todavía no dice de quién son sus facturas. Pon el RFC en la <a href="<%= ledger_path('/ledger') %>">configuración</a>.</p>
+  <% else %>
+    <p>Este ledger no tiene facturas. Crea un <a href="<%= ledger_path('/tokens') %>">token</a> para subir facturas y corre <code>bin/cfdi</code> en tu computadora: baja tus CFDI del SAT y los manda aquí.</p>
+  <% end %>
 <% end %>

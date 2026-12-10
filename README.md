@@ -110,10 +110,18 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
   las cifras. Cada tabla aparece solo si ese año tiene documentos de ese
   tipo, y una tabla larga muestra sus 10 renglones mayores y suma el resto en
   "Otros", que abre todos. La página no calcula el impuesto.
-- Lista: los documentos del año, con filtros y el XML de cada uno. Cada
-  documento abre su página, con todo lo que dice: las partes, los conceptos
-  con sus precios, los impuestos y, según el tipo, el recibo de nómina, los
-  pagos con las facturas que cubren o la constancia de retenciones. Al
+- Documentos: los documentos del año, con filtros y el XML de cada uno. La
+  búsqueda lee el nombre, el RFC, el folio fiscal y lo que dicen los
+  conceptos, y avisa si otros años tienen resultados. Cada renglón dice lo
+  primero que se compró, y "en el ledger" si una transacción lo nombra.
+  "Sin ligar" deja solo los que ninguna transacción nombra. Un renglón de Año
+  fiscal abre los documentos de ese emisor o cliente, con su nombre como
+  título y su total al final.
+  Cada documento abre su página, con todo lo que dice: las partes, los
+  conceptos con sus precios, los impuestos y, según el tipo, el recibo de
+  nómina, los pagos con las facturas que cubren o la constancia de
+  retenciones. Su regreso lleva a la lista de donde vienes, con sus filtros,
+  y sus flechas al documento anterior y al siguiente de esa lista. Al
   imprimirla sale solo el documento.
 
 ## Documentación

@@ -2,7 +2,9 @@
 
 module Frijolero
   # Facturas: the tax documents of the ledger's RFC (Cfdis). /facturas adds up one tax
-  # year, /facturas/lista shows its documents, and /api/cfdi takes a new one.
+  # year, /facturas/lista shows its documents, and /api/cfdi takes a new one. The page of
+  # one document is in app/factura.rb, which must load after this file: its route
+  # /facturas/:uuid would take /facturas/lista.
   class App
     INVOICE_TYPES = { 'I' => 'Ingreso', 'E' => 'Egreso', 'P' => 'Pago', 'N' => 'Nómina', 'T' => 'Traslado' }.freeze
     # c_CveRetenc, the SAT's catalog of the CFDI de retenciones.
@@ -21,6 +23,10 @@ module Frijolero
     }.freeze
     # c_UsoCFDI, D01 to D10: the personal deductions.
     DEDUCTIONS = CfdiCatalogs::USES.select { |code, _| Cfdis::DEDUCTION.match?(code) }.freeze
+    RFC = /\A[A-ZÑ&0-9]{12,13}\z/
+    # A filter of the list => its name in the URL.
+    LIST_PARAMS = { direction: :direccion, type: :tipo, use: :uso, query: :q, party: :rfc,
+                    unlinked: :sin_ligar }.freeze
 
     get '/facturas' do
       years = Cfdis.years(Ledger.current.id)
@@ -32,25 +38,8 @@ module Frijolero
     get '/facturas/lista' do
       years = Cfdis.years(Ledger.current.id)
       year = tax_year(years)
-      rows = year ? Cfdis.list(Ledger.current.id, year, **list_filters) : []
+      rows = year ? list_rows(year) : []
       erb :facturas_lista, locals: { years:, year:, rows:, filters: list_filters, others: other_years(years - [year]) }
-    end
-
-    # One document in full, read from its XML in the bucket (CfdiDetail). When the bucket or
-    # the file fails, the page says so and keeps what the row has.
-    get '/facturas/:uuid' do
-      row = document
-      links = CfdiLinks.all.fetch(row['uuid'], [])
-      detail = CfdiDetail.read(self.class.s3.get(Config.cfdi_key(row['uuid'])))
-      erb :factura, locals: { row: row, detail: detail, links: links }
-    rescue S3::Error, CfdiDocument::Invalid
-      status 502
-      erb :factura, locals: { row: row, detail: nil, links: links }
-    end
-
-    # The XML as the SAT gave it: a signed URL of the bucket, or the app's own /pdfs route.
-    get '/facturas/:uuid/xml' do
-      redirect self.class.s3.presigned_url(Config.cfdi_key(document['uuid'])), 302
     end
 
     # One XML in the body: a CFDI or a CFDI de retenciones of the RFC of the token's ledger
@@ -92,43 +81,42 @@ module Frijolero
       def other_years(years)
         return {} unless list_filters[:query]
 
-        years.to_h { |year| [year, Cfdis.list(Ledger.current.id, year, **list_filters).size] }.reject { |_, n| n.zero? }
-      end
-
-      # The row of the document of the URL, which must be one of the current ledger. Nothing
-      # reads the bucket before this.
-      def document
-        uuid = params[:uuid].to_s.downcase
-        (uuid.match?(CfdiDocument::UUID) && Cfdis.find(Ledger.current.id, uuid)) || halt(404, 'No hay esa factura')
+        years.to_h { |year| [year, list_rows(year).size] }.reject { |_, count| count.zero? }
       end
     end
 
     helpers do
-      # A value of CfdiDetail as HTML: money, a link to another document of the ledger, a
-      # value with a note under it, or text.
-      def detail_value(value)
-        case value
-        when Integer then pesos(value)
-        when Array then "#{detail_value(value.first)}<span class=\"note\">#{h(value.last)}</span>"
-        when Hash then document_link(value[:uuid].to_s.downcase)
-        else h(value)
-        end
-      end
-
-      def document_link(uuid)
-        return h(uuid) unless uuid.match?(CfdiDocument::UUID) && Cfdis.find(Ledger.current.id, uuid)
-
-        %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(uuid)}</a>)
-      end
-
       # The year of the page: the one in the URL when the ledger has documents of it, else the latest.
       def tax_year(years) = years.include?(params[:period].to_i) ? params[:period].to_i : years.first
 
-      # The filters of the list, each from the URL only when it is one that Cfdis.list takes.
+      # The filters of the list, each from the URL only when it is one that the list takes.
       def list_filters
-        direction, type, use, query = params.values_at(:direccion, :tipo, :uso, :q).map(&:to_s)
+        direction, type, use, query, party = params.values_at(:direccion, :tipo, :uso, :q, :rfc).map(&:to_s)
         { direction: direction[/\A(?:emitido|recibido)\z/], type: (type if Cfdis::TYPES.key?(type)),
-          use: use[/\A[A-Z]{1,2}\d{2}\z/], query: query.strip[/.+/m] }.compact # an empty query is nil
+          use: use[/\A[A-Z]{1,2}\d{2}\z/], query: query.strip[/.+/m], # an empty query is nil
+          party: party[RFC], unlinked: (true if params[:sin_ligar] == '1') }.compact
+      end
+
+      # Those filters as the URL names them, for a link or a form that keeps them.
+      def list_keep = list_filters.to_h { |key, value| [LIST_PARAMS.fetch(key), value == true ? 1 : value] }
+
+      # The documents of the list of one year. "Sin ligar" leaves out those that a transaction
+      # of the ledger names, which the ledger says and not the database.
+      def list_rows(year)
+        rows = Cfdis.list(Ledger.current.id, year, **list_filters)
+        list_filters[:unlinked] ? rows.reject { |row| cfdi_links.key?(row['uuid']) } : rows
+      end
+
+      # CfdiLinks.all, read once for the request.
+      def cfdi_links = @cfdi_links ||= CfdiLinks.all
+
+      # The line of the ledger of a transaction that names a document (a link of CfdiLinks).
+      def link_path(link) = "#{ledger_path("/files/#{Rack::Utils.escape_path(link[:file])}")}#L#{link[:line]}"
+
+      # The page of one document. `keep` are the filters of the list that the person came from,
+      # which the page gives back to its way back and its arrows.
+      def document_path(uuid, **keep)
+        ledger_path("/facturas/#{uuid}#{"?#{Rack::Utils.build_query(keep)}" unless keep.empty?}")
       end
 
       # A link to the list of one year with these filters.

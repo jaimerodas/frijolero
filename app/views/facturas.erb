@@ -1,6 +1,7 @@
 <%
   # One table of the tax year: `columns` is { key of the row => heading }, and the first
-  # cell of each row is its link to the list. With more than one row, a last row adds them up.
+  # cell of each row is its link to the list, which a party opens by its RFC, whole. Every
+  # foreign client has one RFC, so those open by name. With more than one row, a last row adds them up.
   # A table of more than `top` rows shows its first `top` and a row "Otros" that adds up the
   # rest and opens them (`all`). One row more than `top` shows whole: an "Otros" of one row
   # would take the same room.
@@ -30,7 +31,7 @@
 <body>
   <%= topbar %>
   <main>
-    <%= erb :_facturas_head, layout: false, locals: { years: years, year: year, keep: {} } %>
+    <%= erb :_facturas_head, layout: false, locals: { years: years, year: year, keep: {}, party: nil } %>
     <% if summary && summary.to_h.values.all?(&:empty?) %>
       <p>Ningún documento de <%= year %> lleva montos que sumar. Todos están en la <a href="<%= h(list_path(year)) %>">lista</a>.</p>
     <% elsif summary %>
@@ -53,19 +54,19 @@
 
       <% unless summary.payroll.empty? %>
         <h2>Sueldos y salarios</h2>
-        <%= table.(summary.payroll, 'Patrón', { taxed: 'Gravado', exempt: 'Exento', isr: 'ISR retenido', imss: 'IMSS', other: 'Otras deducciones', net: 'Neto' }) { |row| party.(row, tipo: 'N', q: row[:rfc]) } %>
+        <%= table.(summary.payroll, 'Patrón', { taxed: 'Gravado', exempt: 'Exento', isr: 'ISR retenido', imss: 'IMSS', other: 'Otras deducciones', net: 'Neto' }) { |row| party.(row, tipo: 'N', rfc: row[:rfc]) } %>
       <% end %>
 
       <% unless summary.retentions.empty? %>
         <h2>Intereses y otras retenciones</h2>
         <% rows = summary.retentions.map { |row| row.merge(amount: row[:nominal] || row[:amount]) } %>
-        <%= table.(rows, 'Emisor', { amount: 'Monto', real: 'Interés real', loss: 'Pérdida', isr: 'ISR retenido', iva: 'IVA retenido' }) { |row| %(#{party.(row, tipo: 'R', q: row[:rfc])}<span class="note">#{h(Frijolero::App::RETENTION_TYPES.fetch(row[:type], row[:type]))}</span>) } %>
+        <%= table.(rows, 'Emisor', { amount: 'Monto', real: 'Interés real', loss: 'Pérdida', isr: 'ISR retenido', iva: 'IVA retenido' }) { |row| %(#{party.(row, tipo: 'R', rfc: row[:rfc])}<span class="note">#{h(Frijolero::App::RETENTION_TYPES.fetch(row[:type], row[:type]))}</span>) } %>
         <% if rows.any? { |row| row[:nominal] } %><p class="note">En los intereses, el monto es el interés nominal cuando la constancia lo dice, y el interés real es el que paga impuesto.</p><% end %>
       <% end %>
 
       <% unless summary.issued.empty? %>
         <h2>Facturas que emitiste</h2>
-        <%= table.(summary.issued, 'Cliente', { subtotal: 'Subtotal', tax: 'IVA', isr: 'ISR retenido', iva: 'IVA retenido', total: 'Total' }) { |row| party.(row, direccion: 'emitido', q: Frijolero::Cfdis::GENERIC_RFCS.include?(row[:rfc]) ? row[:name] : row[:rfc]) } %>
+        <%= table.(summary.issued, 'Cliente', { subtotal: 'Subtotal', tax: 'IVA', isr: 'ISR retenido', iva: 'IVA retenido', total: 'Total' }) { |row| party.(row, direccion: 'emitido', **(Frijolero::Cfdis::GENERIC_RFCS.include?(row[:rfc]) ? { q: row[:name] } : { rfc: row[:rfc] })) } %>
       <% end %>
 
       <% unless summary.deductions.empty? %>
@@ -76,7 +77,7 @@
 
       <% unless summary.others.empty? %>
         <h2>Otras facturas que recibiste</h2>
-        <%= table.(summary.others, 'Emisor', { subtotal: 'Subtotal', tax: 'IVA', total: 'Total' }) { |row| party.(row, direccion: 'recibido', q: row[:rfc]) } %>
+        <%= table.(summary.others, 'Emisor', { subtotal: 'Subtotal', tax: 'IVA', total: 'Total' }) { |row| party.(row, direccion: 'recibido', rfc: row[:rfc]) } %>
       <% end %>
     <% end %>
   </main>

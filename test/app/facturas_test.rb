@@ -136,7 +136,7 @@ class FacturasTest < Minitest::Test
     assert_equal 200, last_response.status
     assert_ledger_links(last_response.body)
     list = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;"
-    assert_includes main, %(<a href="#{list}tipo=N&amp;q=PAT010101AB4">PATRON DE EJEMPLO</a>)
+    assert_includes main, %(<a href="#{list}tipo=N&amp;rfc=PAT010101AB4">PATRON DE EJEMPLO</a>)
     assert_includes main, cell('Gravado', '10,200.00')
     assert_includes main, cell('ISR retenido', '1,900.00')
     assert_includes main, cell('IMSS', '250.00')
@@ -229,7 +229,7 @@ class FacturasTest < Minitest::Test
 
     assert_equal ['Otras facturas que recibiste'], main.scan(%r{<h2>(.*?)</h2>}).flatten
     refute_includes main, 'class="figures"'
-    link = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;direccion=recibido&amp;q=TIE010101AB2"
+    link = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;direccion=recibido&amp;rfc=TIE010101AB2"
     assert_includes main, %(<tr><th scope="row"><a href="#{link}">TIENDA DE EJEMPLO &amp; HIJOS</a></th>) +
                           cell('Documentos', 1) + cell('Subtotal', '900.00') + cell('IVA', '144.00') +
                           cell('Total', '1,044.00')
@@ -281,8 +281,13 @@ class FacturasTest < Minitest::Test
     assert_equal 200, last_response.status
     assert_ledger_links(last_response.body)
     assert_includes main, '<h2>7 documentos</h2>'
-    assert_includes main, 'TIENDA DE EJEMPLO &amp; HIJOS</a><span class="note">TIE010101AB2</span>'
-    assert_includes main, 'Acme, Inc.</a><span class="note">XEXX010101000 · emitida</span>'
+    assert_includes main, '<h1>Documentos</h1>'
+    assert_includes main, 'TIENDA DE EJEMPLO &amp; HIJOS</a>' \
+                          '<span class="note">TIE010101AB2 · Jabón de manos, 500 ml y 1 más</span>'
+    assert_includes main, 'Acme, Inc.</a>' \
+                          '<span class="note">XEXX010101000 · emitida · Servicios de ingeniería de software</span>'
+    assert_includes main, 'FON010101AB7</a><span class="note">FON010101AB7</span>', 'a retención has no concept'
+    refute_includes main, 'class="total"', 'the whole year has no total: issued and received do not add up'
     assert_includes main, '<td class="amount" data-label="Total">1,000.00 USD</td>'
     assert_includes main, '<td data-label="Tipo">Ingreso · D01</td>'
     assert_includes main, '<td data-label="Tipo">Arrendamiento</td>'
@@ -308,6 +313,119 @@ class FacturasTest < Minitest::Test
     get '/facturas/lista', { q: 'nadie' }, in_ledger
 
     assert_includes main, 'Ningún documento de 2025 con esos filtros'
+  end
+
+  # The tables of the tax year open the list of one party: one level under the year, with
+  # the name of the party as its title.
+  def test_the_list_of_one_party_has_its_name_and_the_way_back_to_the_year
+    store(*ALL)
+
+    get '/facturas/lista', { direccion: 'recibido', rfc: 'TIE010101AB2' }, in_ledger
+
+    assert_ledger_links(last_response.body)
+    year = "#{LEDGER_ROOT}/facturas?period=2025"
+    assert_includes main, %(<div class="account-nav"><a href="#{year}">‹ Año fiscal 2025</a></div>)
+    assert_includes main, '<div class="account-head"><h1>TIENDA DE EJEMPLO &amp; HIJOS</h1>'
+    refute_includes main, '<h1>Documentos</h1>'
+    assert_includes last_response.body, '<title>TIENDA DE EJEMPLO &amp; HIJOS · Facturas'
+    assert_includes main, '<h2>1 documento</h2>'
+    assert_includes main[/<form[^>]*role="search".*?<select/m], '<input type="hidden" name="rfc" value="TIE010101AB2">'
+    page = "#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001?direccion=recibido&amp;rfc=TIE010101AB2"
+    assert_includes main, %(<th scope="row"><a href="#{page}">Jabón de manos, 500 ml y 1 más</a></th>),
+                    'every row has the same party, so the concept leads'
+    assert_includes main, '<th>Concepto</th>'
+
+    get '/facturas/lista', { rfc: 'TIE0' }, in_ledger
+
+    assert_includes main, '<h2>7 documentos</h2>', 'a part of an RFC is no party'
+    assert_includes main, '<h1>Documentos</h1>'
+
+    get '/facturas/lista', { rfc: 'ZZZ010101ZZ9' }, in_ledger
+
+    assert_includes main, '<h1>ZZZ010101ZZ9</h1>', 'a party with no document this year has its RFC'
+    assert_includes main, 'Ningún documento de 2025'
+  end
+
+  def test_the_list_keeps_the_use_when_the_person_searches
+    store(*ALL)
+
+    get '/facturas/lista', { uso: 'D01' }, in_ledger
+
+    assert_includes main[/<form[^>]*role="search".*?<select/m], '<input type="hidden" name="uso" value="D01">'
+  end
+
+  # A filtered list of one direction adds up, in pesos: the whole year does not.
+  def test_a_filtered_list_ends_with_its_total
+    store(*ALL)
+
+    get '/facturas/lista', { direccion: 'recibido' }, in_ledger
+
+    assert_includes main, '<tr class="total"><th scope="row">Total</th><td></td><td></td>' \
+                          '<td class="amount" data-label="Total">10,767.24</td><td></td><td></td></tr>'
+
+    Frijolero::DB.execute("UPDATE cfdis SET status = 'cancelado' WHERE uuid LIKE '%2'")
+    get '/facturas/lista', { direccion: 'recibido' }, in_ledger
+
+    assert_includes main, '<td class="amount" data-label="Total">9,967.24</td>', 'a cancelled one counts in nothing'
+
+    get '/facturas/lista', { direccion: 'emitido' }, in_ledger
+
+    refute_includes main, 'class="total"', 'one row needs no total'
+  end
+
+  # A document that a transaction of the ledger names says so, and "Sin ligar" leaves it out.
+  def test_the_list_says_which_documents_are_in_the_ledger
+    store('ingreso', 'deduccion')
+    write_statement(<<~BEAN)
+      2025-03-11 * "Tienda" "Jabón"
+        cfdi: "aaaaaaaa-0000-4000-8000-000000000001"
+        Liabilities:BBVA  -1,044.00 MXN
+        Expenses:Home
+    BEAN
+
+    get '/facturas/lista', {}, in_ledger
+
+    file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount#L1"
+    assert_includes main, %(<td><a class="status ok" href="#{file}">en el ledger</a></td>)
+    assert_equal 1, main.scan('class="status ok"').size
+    assert_includes main, '<td></td>', 'an empty cell has nothing inside: a phone hides it'
+    assert_ledger_links(last_response.body)
+
+    get '/facturas/lista', { sin_ligar: '1' }, in_ledger
+
+    assert_includes main, '<h2>1 documento</h2>'
+    assert_includes main, 'Ana Médica Dávila'
+    refute_includes main, 'TIENDA DE EJEMPLO'
+    assert_includes main, '<input type="checkbox" name="sin_ligar" value="1" checked>'
+    page = "#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000002?sin_ligar=1"
+    assert_includes main, %(<a href="#{page}">Ana Médica Dávila</a>)
+  end
+
+  # The page of a document keeps the filters of the list that the person came from: its way
+  # back goes to that list, and its arrows to the documents around it there. The list has the
+  # latest first, so the earlier document is the next row.
+  def test_a_document_goes_back_to_its_list_and_to_the_documents_around_it
+    store(*ALL)
+    page = ->(number) { "#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-00000000000#{number}?direccion=recibido" }
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000002', { direccion: 'recibido' }, in_ledger
+
+    assert_ledger_links(last_response.body)
+    list = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;direccion=recibido"
+    assert_includes main, %(<a href="#{list}">‹ Documentos de 2025</a>)
+    assert_includes main, %(<span class="period"><a href="#{page.call(5)}" aria-label="Anterior">&lsaquo;</a>) +
+                          %(<a href="#{page.call(7)}" aria-label="Siguiente">&rsaquo;</a></span>)
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', { direccion: 'recibido' }, in_ledger
+
+    later = %(<a href="#{page.call(5)}" aria-label="Siguiente">&rsaquo;</a>)
+    assert_includes main, %(<span class="period"><span aria-hidden="true">&lsaquo;</span>#{later}</span>),
+                    'the first of the year'
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000003', { direccion: 'recibido' }, in_ledger
+
+    assert_equal 200, last_response.status
+    refute_includes main, 'aria-label="Anterior"', 'a document that the list does not have has no arrows'
   end
 
   # A search looks in the year of the page, and says which other years have results.
@@ -376,7 +494,7 @@ class FacturasTest < Minitest::Test
 
     assert_equal 200, last_response.status
     assert_ledger_links(last_response.body)
-    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">‹ Lista de 2025</a>)
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">‹ Documentos de 2025</a>)
     assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001/xml">XML</a>)
     assert_includes main, '<h1>Ingreso</h1>'
     assert_includes main, 'Folio A 17 · Recibida el 2025-03-10'
