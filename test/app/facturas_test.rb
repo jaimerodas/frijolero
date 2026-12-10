@@ -141,6 +141,8 @@ class FacturasTest < Minitest::Test
                   ['Neto', '29,720.71'], ['Deducciones personales', '800.00']],
                  main[%r{<dl class="figures">.*?</dl>}m].scan(%r{<dt>(.*?)</dt><dd>(.*?)</dd>})
     assert_operator main.index('<dl class="figures">'), :<, main.index('<h2>')
+    # Each figure says what it adds up.
+    assert_equal 5, main.scan(/<div(?: class="result")? title="[^"]{20,}"><dt>/).size
   end
 
   # A person with clients and no salary sees no figure of payroll.

@@ -69,6 +69,7 @@ The path of a document:
   - Deducciones de nómina: IMSS and the other payroll deductions. Neto: the income less the two figures before it, which is what reached the person. For a salary it is the deposits, because the total of a payroll receipt is its percepciones less its deducciones. An "otro pago" with an amount (a subsidy) would reach the person and not count here; the real documents have none.
   - Deducciones personales: the total of the table, with no legal cap. It takes nothing away from the net.
   - A figure of deductions that is zero does not show.
+  - Each figure says what it adds up in its `title`. The page has no paragraph for that (the person asked to remove it in December 2026).
 - Every foreign client has the RFC `XEXX010101000`, so the issued invoices group those by name, without its case and punctuation. A credit note (E) takes away, and a payment receipt (P) adds nothing.
 - The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar.
 - `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value.
