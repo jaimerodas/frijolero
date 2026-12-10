@@ -1,0 +1,40 @@
+<%
+  # The links of a document with the ledger, for the person to change: "Quitar" on each
+  # transaction that names it, and the transactions that it can explain, to tick (see
+  # CfdiCandidates). A search by words replaces the candidates. It is open when the
+  # document has no link and has candidates, and after a search.
+  search = params[:buscar].to_s.strip[/.+/]
+  candidates = link_candidates(row, links, search)
+  keep = list_keep
+  action = ->(verb) { "#{ledger_path("/facturas/#{row['uuid']}/#{verb}")}#{"?#{Rack::Utils.build_query(keep)}" unless keep.empty?}" }
+  count = "#{candidates.size} #{candidates.size == 1 ? 'candidata' : 'candidatas'}"
+  # The one transaction with the amount of a document without a link comes ticked.
+  sure = links.empty? && !search && candidates.count { |post| post[:exact] } == 1
+%>
+<details class="linker"<%= ' open' if search || (links.empty? && candidates.any?) %>>
+  <summary><%= links.empty? ? 'Ligar a una transacción' : 'Cambiar las ligas' %><% if links.empty? && candidates.any? && !search %><span class="note"> · <%= count %></span><% end %></summary>
+  <% unless links.empty? %>
+    <ul>
+      <% links.each do |link| %>
+        <li><form method="post" action="<%= h(action.('desligar')) %>"><a href="<%= h(link_path(link)) %>"><time><%= link[:date] %></time><span><%= h(link[:text]) %></span></a><% if (pick = Frijolero::CfdiCandidates.pick(link[:file], link[:line])) %><input type="hidden" name="pick[]" value="<%= h(pick) %>"><button>Quitar</button><% end %></form></li>
+      <% end %>
+    </ul>
+  <% end %>
+  <% if candidates.any? %>
+    <form method="post" action="<%= h(action.('ligar')) %>">
+      <ul>
+        <% candidates.each do |post| %>
+          <li><label><input type="checkbox" name="pick[]" value="<%= h(post[:pick]) %>"<%= ' checked' if sure && post[:exact] %>><time><%= post[:date].iso8601 %></time><span><%= h(post[:text]) %><span class="note"><%= h(post[:account]) %><%= ' · monto cercano' if post[:exact] == false %></span></span><data value="<%= post[:amount].to_s('F') %>"><%= pesos((post[:amount] * 1_000_000).to_i) %> <%= h(post[:currency]) %></data></label></li>
+        <% end %>
+      </ul>
+      <button class="primary">Ligar</button>
+    </form>
+  <% else %>
+    <p class="note"><%= search ? 'Ninguna transacción tiene esas palabras.' : 'Ninguna transacción tiene ese monto cerca de esa fecha.' %></p>
+  <% end %>
+  <form method="get" action="<%= ledger_path("/facturas/#{row['uuid']}") %>" class="find">
+    <% keep.each do |name, value| %><input type="hidden" name="<%= name %>" value="<%= h(value) %>"><% end %>
+    <input type="search" name="buscar" value="<%= h(search) %>" placeholder="Busca otra transacción: payee o narración" aria-label="Busca otra transacción">
+    <button>Buscar</button>
+  </form>
+</details>

@@ -30,6 +30,27 @@ module Frijolero
     # The UUIDs of the value of a `cfdi:` line, in lower case and once each.
     def self.uuids(value) = value.to_s.downcase.scan(UUID).uniq
 
+    # The text of one transaction with `uuid` in its `cfdi:` line: after the ones that the
+    # line has, or in a new line under the header.
+    def self.add(text, uuid) = rewrite(text) { |uuids| uuids | [uuid] }
+
+    # The text of one transaction without `uuid`. A line with no UUID left goes away.
+    def self.remove(text, uuid) = rewrite(text) { |uuids| uuids - [uuid] }
+
+    def self.rewrite(text)
+      lines = text.lines
+      at = lines.index { |line| line.match?(LINK) }
+      uuids = yield(at ? uuids(lines[at][LINK, 1]) : [])
+      lines.delete_at(at) if at
+      lines.insert(at || 1, written(lines, uuids)) unless uuids.empty?
+      lines.join
+    end
+
+    # The line, with the indent and the line end of the transaction.
+    def self.written(lines, uuids)
+      %(#{lines[1].to_s[/\A[ \t]+/] || '  '}#{KEY}: "#{uuids.join(' ')}"#{lines.first[/\r?\n\z/] || "\n"})
+    end
+
     # [[uuid, link]] of one file.
     def self.scan(path)
       text = File.read(path)

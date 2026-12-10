@@ -446,6 +446,21 @@ dialog .fields .actions .keys { margin-left: auto; }
 /* What the person does not ask for: both parties in full, the stamp, the other complements. */
 .document .fiscal { margin-top: 2.5rem; border-top: 1px solid var(--rule); }
 .document .fiscal summary { padding-block: 0.75rem; }
+/* The links of a document with the ledger: a box under the headline, with one row for each
+   transaction: its date, its words over its account, and its amount. A candidate is a
+   label with its box, and a linked transaction a link with "Quitar". */
+.linker { margin-block: 1.5rem 2rem; padding: 0.75rem 1rem; border: 1px solid var(--rule); }
+.linker summary .note { font-weight: 400; }
+.linker ul { list-style: none; margin: 0.75rem 0; padding: 0; border-bottom: 1px solid var(--rule); }
+.linker li { border-top: 1px solid var(--rule); }
+.linker li :is(label, form) { display: flex; align-items: baseline; gap: 1rem; margin: 0; padding-block: 0.5rem; }
+.linker li a { display: flex; flex: 1; gap: 1rem; }
+.linker li label > span { flex: 1; }
+.linker li span .note { display: block; font-size: 0.875rem; }
+.linker :is(time, data) { font-family: var(--mono); font-size: 0.9375rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.linker li button { min-height: 2rem; padding-inline: 0.75rem; font-size: 0.875rem; }
+.linker .find { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.linker .find input { flex: 1; min-width: 0; margin: 0; }
 .document .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 2rem; }
 .document .pair p { margin: 0 0 0.5rem; font-weight: 500; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin-block: 0.75rem 1rem; }
@@ -460,7 +475,7 @@ dialog .fields .actions .keys { margin-left: auto; }
 .facts.sums > div:last-child dt { color: var(--ink); }
 /* On paper: the document without the app around it. */
 @media print {
-  .topbar, .account-nav { display: none; }
+  .topbar, .account-nav, .linker { display: none; }
   .document a { color: inherit; text-decoration: none; }
   .document tr { break-inside: avoid; }
 }

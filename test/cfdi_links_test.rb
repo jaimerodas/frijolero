@@ -74,4 +74,35 @@ class CfdiLinksTest < Minitest::Test
 
     assert_empty Frijolero::CfdiLinks.all
   end
+  A = 'aaaaaaaa-0000-4000-8000-000000000001'
+  B = 'aaaaaaaa-0000-4000-8000-000000000002'
+  TXN = %(2025-03-11 * "Tienda" "Jabón"\n  Liabilities:BBVA  -1,044.00 MXN\n  Expenses:Home\n)
+
+  # A new link is a line under the header, with the indent of the transaction.
+  def test_add_writes_the_line_under_the_header
+    assert_equal TXN.sub("\n", %(\n  cfdi: "#{A}"\n)), Frijolero::CfdiLinks.add(TXN, A)
+    tabbed = %(2025-03-11 * "T"\r\n\tAssets:A  1 MXN\r\n)
+
+    assert_equal %(2025-03-11 * "T"\r\n\tcfdi: "#{A}"\r\n\tAssets:A  1 MXN\r\n), Frijolero::CfdiLinks.add(tabbed, A),
+                 'its indent and its line ends'
+  end
+
+  # A second document goes into the line that the transaction has, after a space, and once.
+  def test_add_extends_the_line_that_the_transaction_has
+    linked = Frijolero::CfdiLinks.add(TXN, A)
+    both = Frijolero::CfdiLinks.add(linked, B)
+
+    assert_includes both, %(\n  cfdi: "#{A} #{B}"\n  Liabilities:BBVA)
+    assert_equal both, Frijolero::CfdiLinks.add(both, B)
+    assert_equal 1, both.scan('cfdi:').size
+  end
+
+  # Without its last UUID, the line goes away, and the transaction reads as before.
+  def test_remove_takes_the_uuid_out_and_then_the_line
+    both = Frijolero::CfdiLinks.add(Frijolero::CfdiLinks.add(TXN, A), B)
+
+    assert_includes Frijolero::CfdiLinks.remove(both, A), %(\n  cfdi: "#{B}"\n)
+    assert_equal TXN, Frijolero::CfdiLinks.remove(Frijolero::CfdiLinks.remove(both, A), B)
+    assert_equal TXN, Frijolero::CfdiLinks.remove(TXN, A), 'nothing to remove'
+  end
 end

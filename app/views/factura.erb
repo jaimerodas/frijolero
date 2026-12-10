@@ -50,6 +50,7 @@
       </hgroup>
       <% unless row['currency'] == 'XXX' %><data value="<%= row['total'] %>"><%= pesos(row['total']) %> <%= h(row['currency']) %><% unless row['currency'] == 'MXN' %><span class="note"><%= pesos(Frijolero::Cfdis.pesos(row, 'total')) %> MXN</span><% end %></data><% end %>
     </header>
+    <%= erb :_factura_ligas, layout: false, locals: { row: row, links: links } %>
     <% if detail %>
       <% body.each do |part| %>
         <% unless part[:kind] == :concepts %><h2><%= h(part[:title]) %></h2><% end %>

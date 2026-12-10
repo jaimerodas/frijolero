@@ -22,6 +22,9 @@ module Frijolero
       end
     end
 
+    # The real path of the file, inside the ledger: for a caller that puts the file back.
+    attr_reader :path
+
     HEADER_RE = /\A\d{4}-\d{2}-\d{2}\s/
     BODY_RE = /\A[ \t]+\S/
     STATEMENT_RE = %r{\Aaccounts/([^/]+)/\1 (\d{4})\.beancount\z}

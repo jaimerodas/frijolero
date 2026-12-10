@@ -385,6 +385,53 @@ class ReportsTest < Minitest::Test
     end
   end
 
+  # The candidates of a tax document (CfdiCandidates): the postings on the person's own
+  # accounts, with the words escaped as the journal's `q`.
+  def test_own_postings_asks_for_the_assets_and_the_liabilities
+    seen = nil
+    json = '{"rows": [["2026-08-01", "Uber", "Eats", "/x/main.beancount", 7, "Liabilities:AMEX", ' \
+           '{"cost": null, "units": {"currency": "MXN", "number": "-85.00"}}], ' \
+           '["2026-08-01", null, "Nada", "/x/main.beancount", 9, "Assets:X", null]]}'
+    rows = Reports.stub(:run, ->(bql) { seen = bql and json }) do
+      Reports.stub(:ledger_file, ->(file) { File.basename(file) }) do
+        Reports.own_postings(Date.new(2026, 8, 1), Date.new(2026, 8, 31), text: "uber's")
+      end
+    end
+
+    assert_equal 'SELECT date, payee, narration, filename, lineno, account, position WHERE date >= 2026-08-01 ' \
+                 "AND date <= 2026-08-31 AND (payee ~ 'uber.s' OR narration ~ 'uber.s') " \
+                 "AND account ~ '^(Assets|Liabilities):'", seen
+    assert_equal [{ date: Date.new(2026, 8, 1), text: 'Uber: Eats', file: 'main.beancount', line: 7,
+                    account: 'Liabilities:AMEX', amount: BigDecimal('-85'), currency: 'MXN' }], rows
+  end
+
+  def test_rledger_gives_the_own_postings_of_the_days
+    with_ledger_dir do |dir|
+      File.write(File.join(dir, 'main.beancount'), <<~BEAN)
+        2026-01-01 open Liabilities:AMEX
+        2026-01-01 open Expenses:Food
+
+        2026-08-01 * "Uber" "Uber Eats"
+          Liabilities:AMEX  -85.00 MXN
+          Expenses:Food
+
+        2026-09-02 * "OXXO REFORMA"
+          Liabilities:AMEX  -40.00 MXN
+          Expenses:Food
+      BEAN
+      skip 'rledger not installed' unless system("command -v #{Frijolero::Config.rledger} > /dev/null 2>&1")
+
+      rows = Reports.own_postings(Date.new(2026, 8, 1), Date.new(2026, 8, 31))
+
+      assert_equal [{ date: Date.new(2026, 8, 1), text: 'Uber: Uber Eats', file: 'main.beancount', line: 5,
+                      account: 'Liabilities:AMEX', amount: BigDecimal('-85'), currency: 'MXN' }], rows
+      assert_equal(['OXXO REFORMA'],
+                   Reports.own_postings(Date.new(2026, 1, 1), Date.new(2026, 12, 31), text: 'oxxo').map do |row|
+                     row[:text]
+                   end)
+    end
+  end
+
   def test_money_sign_is_positive_when_the_net_worth_of_the_person_goes_up
     assert_equal([1, 1, -1, -1, -1],
                  %w[Assets:BBVA Liabilities:AMEX Expenses:Food Income:Salary Equity:Opening-Balances]

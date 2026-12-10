@@ -59,8 +59,8 @@ de las cuentas abiertas. Si cambias la narración, la original queda en
 `source_desc`. Una transacción puede decir qué factura la explica, con una
 línea `cfdi: "<uuid>"` bajo su encabezado: la página de esa factura liga
 entonces a cada transacción que la nombra, y el renglón de la transacción, en
-Ver y en el Diario, liga a la factura. Revisar escribe esa línea, y también la
-puedes escribir a mano. Editar abre el texto Beancount en el editor, para la fecha, los
+Ver y en el Diario, liga a la factura. Revisar escribe esa línea, la página
+de la factura también, y la puedes escribir a mano. Editar abre el texto Beancount en el editor, para la fecha, los
 montos o una división.
 "Hacer regla" crea una regla desde un movimiento. Mientras queda algo sin
 clasificar, el botón amarillo "Revisar" dice cuántos movimientos faltan y abre
@@ -126,6 +126,11 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
   guarda el resto: las dos partes completas, el folio fiscal y el timbre.
   Su regreso lleva a la lista de donde vienes, con sus filtros, y sus
   flechas al documento anterior y al siguiente de esa lista.
+  Bajo el título, "Ligar a una transacción" muestra las transacciones del
+  ledger que el documento puede explicar: las del mismo monto hasta 35 días
+  de su fecha, y las de hasta 20 % más (una propina) hasta 10 días. Marcas
+  una o varias y "Ligar" escribe la factura en cada una, en un solo commit.
+  Si ninguna es, buscas por payee o narración. "Quitar" deshace una liga.
   "Imprimir" abre la representación impresa del documento, en una hoja
   tamaño carta que el navegador imprime o guarda como PDF: todo lo que dice,
   el importe con letra, los certificados, los sellos, la cadena original del

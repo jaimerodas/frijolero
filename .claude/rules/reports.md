@@ -62,7 +62,7 @@ The journal lists the postings behind a report figure, and every amount on the t
 - `Reports.journal` also asks for `ENTRY_META('source_desc')`, the bank's description that a rule or an edit keeps when it replaces the narration. The row shows it under the postings. A transaction without it shows no such line, because its narration is that description.
 - It also asks for `ENTRY_META('cfdi')`, the line that names the tax documents of the transaction. The row shows them under the postings (see `cfdi.md`).
 - In a row of a statement file, a narration that is still the bank's shows its RFC and /REF part small and muted (`split_description`). A row of another file shows its narration as it is, because a hand entry can have "; " in it.
-- `?q=` filters on payee or narration. `Reports.bql_text` escapes it and turns `'` into `.`, because a BQL string cannot escape a quote.
+- `?q=` filters on payee or narration. `Reports.bql_text` escapes it and turns `'` into `.`, because a BQL string cannot escape a quote. `Reports.own_postings`, the query of the candidates of a tax document (`cfdi.md`), takes the words of `?buscar=` through the same function.
 - `Reports.journal_index` gives one light entry for each transaction. The count, the total, the sort and the charts read it. The page then fetches only its 200 transactions, whole, by `id` (`Reports.journal`).
 - The reason is memory. The full journal of every account left Puma at 124 MB, near the cap of 128 MiB at the time. With the index and pages of 200, the same requests end at 67 MB.
 - rledger numbers `id` in ledger order, so `[date, id]` keeps the entries of one day in file order.

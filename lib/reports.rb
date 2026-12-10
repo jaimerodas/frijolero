@@ -117,6 +117,19 @@ module Frijolero
         "ENTRY_META('source_desc') AS original, ENTRY_META('cfdi') AS cfdi WHERE #{journal_where(from, to, nil)}"
     end
 
+    # The postings on the person's own accounts in [from, to], for the candidates of a tax
+    # document (CfdiCandidates), each with its file and its line. `text` filters on payee or
+    # narration, escaped as the journal's `q`. A posting of a commodity has its units.
+    def own_postings(from, to, text: nil)
+      rows = table('SELECT date, payee, narration, filename, lineno, account, position ' \
+                   "WHERE #{journal_where(from, to, text)} AND account ~ '^(Assets|Liabilities):'")
+      rows.filter_map do |date, payee, narration, *place, position|
+        units = position&.fetch('units', nil) or next
+        { date: Date.iso8601(date), text: [payee, narration].compact.join(': '), file: ledger_file(place[0]),
+          line: place[1], account: place[2], amount: BigDecimal(units['number']), currency: units['currency'] }
+      end
+    end
+
     def journal_amount(to, mxn) = mxn ? "CONVERT(position, 'MXN', #{to.iso8601})" : 'position'
 
     def journal_where(from, to, text)

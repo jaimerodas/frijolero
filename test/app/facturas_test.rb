@@ -524,7 +524,7 @@ class FacturasTest < Minitest::Test
     get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
 
     assert_equal 200, last_response.status
-    seen = main.split('<details').first
+    seen = main.split('<details class="fiscal">').first
     assert_includes seen, cell('Importe', '500.00')
     refute_includes seen, 'Descuento</th>'
   end
@@ -707,6 +707,212 @@ class FacturasTest < Minitest::Test
 
     assert_equal 302, last_response.status
     assert_equal "#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001", URI(last_response.location).path
+  end
+
+  # A fake of Reports for the links: the postings on the person's accounts, and a check of
+  # the ledger that passes, or that finds `broken` once the file has a link.
+  class Books
+    attr_accessor :broken
+    attr_reader :asked
+
+    def initialize(posts) = @posts = posts
+
+    def own_postings(from, to, text: nil)
+      @asked = text
+      @posts.select { |post| post[:date].between?(from, to) && post[:text].downcase.include?(text.to_s.downcase) }
+    end
+
+    def check
+      (@checks = @checks.to_i + 1).even? && broken ? [{ code: 'E0', message: 'roto', file: 'x', line: 1 }] : []
+    end
+  end
+
+  class Commits
+    attr_reader :messages
+
+    def initialize = @messages = []
+    def commit_and_push(message) = @messages << message
+  end
+
+  STATEMENT = 'accounts/BBVA TDC/BBVA TDC 2503.beancount'
+  DOC = 'aaaaaaaa-0000-4000-8000-000000000001'
+
+  # The document of the fixture, a statement with `transactions` ([date, amount, words]),
+  # and the fakes. Yields the books, the commits and the pick of each transaction.
+  def with_books(*transactions)
+    store('ingreso')
+    write_statement(transactions.map { |date, amount, words| <<~BEAN }.join)
+      #{date} * "#{words}"
+        Liabilities:BBVA  #{amount} MXN
+        Expenses:Home
+
+    BEAN
+    books = Books.new(transactions.each_with_index.map do |(date, amount, words), index|
+      { date: Date.iso8601(date), text: words, file: STATEMENT, line: (index * 4) + 2, account: 'Liabilities:BBVA',
+        amount: BigDecimal(amount), currency: 'MXN' }
+    end)
+    Frijolero::App.reports = books
+    Frijolero::App.repo = commits = Commits.new
+    yield books, commits, transactions.each_index.map { |index| Frijolero::CfdiCandidates.pick(STATEMENT, (index * 4) + 1) }
+  ensure
+    Frijolero::App.reports = Frijolero::App.repo = nil
+  end
+
+  def statement_text = File.read(File.join(Frijolero::Config.ledger_dir, STATEMENT))
+
+  # A document without a link shows the transactions that it can explain, and the one with
+  # its amount comes ticked.
+  def test_a_document_offers_the_transactions_that_it_can_explain
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-1100.00', 'RESTAURANTE'],
+               ['2025-03-12', '-99.00', 'OTRA']) do |_, _, picks|
+      get "/facturas/#{DOC}", { rfc: 'TIE010101AB2' }, in_ledger
+
+      assert_equal 200, last_response.status
+      assert_ledger_links(last_response.body)
+      assert_includes main, '<details class="linker" open>'
+      assert_includes main, '<summary>Ligar a una transacción<span class="note"> · 2 candidatas</span></summary>'
+      assert_includes main, %(<form method="post" action="#{LEDGER_ROOT}/facturas/#{DOC}/ligar?rfc=TIE010101AB2">)
+      assert_includes main, %(<input type="checkbox" name="pick[]" value="#{picks[0]}" checked>) +
+                            '<time>2025-03-11</time><span>TIENDA<span class="note">Liabilities:BBVA</span></span>' \
+                            '<data value="-1044.0">-1,044.00 MXN</data>'
+      near = '<span class="note">Liabilities:BBVA · monto cercano</span>'
+      assert_includes main, %(value="#{picks[1]}"><time>2025-03-12</time><span>RESTAURANTE#{near})
+      refute_includes main, 'OTRA'
+    end
+  end
+
+  # The save writes the document of the URL in the line of each ticked transaction, as one
+  # commit, and goes back to the page with the filters of its list.
+  def test_ligar_writes_the_document_in_each_ticked_transaction
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-1100.00', 'RESTAURANTE']) do |_, commits, picks|
+      post "/facturas/#{DOC}/ligar?rfc=TIE010101AB2", { pick: picks, uuid: 'aaaaaaaa-0000-4000-8000-000000000099' },
+           in_ledger
+
+      assert_equal 302, last_response.status
+      assert_equal "#{LEDGER_ROOT}/facturas/#{DOC}?rfc=TIE010101AB2", URI(last_response.location).request_uri
+      assert_equal <<~BEAN, statement_text
+        2025-03-11 * "TIENDA"
+          cfdi: "#{DOC}"
+          Liabilities:BBVA  -1044.00 MXN
+          Expenses:Home
+
+        2025-03-12 * "RESTAURANTE"
+          cfdi: "#{DOC}"
+          Liabilities:BBVA  -1100.00 MXN
+          Expenses:Home
+
+      BEAN
+      assert_equal ['Factura de TIENDA DE EJEMPLO & HIJOS: ligada a 2025-03-12 RESTAURANTE, 2025-03-11 TIENDA'],
+                   commits.messages
+      refute_includes statement_text, '000000000099', 'a UUID of the form is no link'
+    end
+  end
+
+  # A linked document lists its transactions with "Quitar", and they are no candidates.
+  def test_a_linked_document_can_lose_a_link
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-1044.00', 'TIENDA DOS']) do |_, commits, picks|
+      post "/facturas/#{DOC}/ligar", { pick: [picks[0]] }, in_ledger
+      get "/facturas/#{DOC}", {}, in_ledger
+
+      linked = Frijolero::CfdiCandidates.pick(STATEMENT, 1)
+      assert_includes main, '<details class="linker">'
+      assert_includes main, '<summary>Cambiar las ligas</summary>'
+      assert_includes main, %(<form method="post" action="#{LEDGER_ROOT}/facturas/#{DOC}/desligar">)
+      assert_includes main, %(<input type="hidden" name="pick[]" value="#{linked}"><button>Quitar</button>)
+      refute_includes main, %(type="checkbox" name="pick[]" value="#{linked}")
+      refute_includes main, ' checked', 'nothing comes ticked for a document that has a link'
+
+      post "/facturas/#{DOC}/desligar", { pick: [linked] }, in_ledger
+
+      assert_equal 302, last_response.status
+      refute_includes statement_text, 'cfdi:'
+      assert_equal 'Factura de TIENDA DE EJEMPLO & HIJOS: sin la liga a 2025-03-11 TIENDA', commits.messages.last
+    end
+  end
+
+  # A transaction that names another document keeps it: the new one goes after a space.
+  def test_ligar_adds_to_the_line_that_a_transaction_has
+    with_books(['2025-03-11', '-1044.00', 'TIENDA']) do
+      other = 'aaaaaaaa-0000-4000-8000-000000000042'
+      linked = statement_text.sub("\n", %(\n  cfdi: "#{other}"\n))
+      File.write(File.join(Frijolero::Config.ledger_dir, STATEMENT), linked)
+
+      post "/facturas/#{DOC}/ligar", { pick: [Frijolero::CfdiCandidates.pick(STATEMENT, 1)] }, in_ledger
+
+      assert_equal 302, last_response.status
+      assert_includes statement_text, %(\n  cfdi: "#{other} #{DOC}"\n)
+    end
+  end
+
+  # A file that changed under the page is a 409, and nothing is written: not the pick that
+  # still reads the same either.
+  def test_ligar_refuses_a_transaction_that_changed
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-1100.00', 'RESTAURANTE']) do |_, commits, picks|
+      changed = statement_text.sub('"TIENDA"', '"TIENDA" "Jabón"')
+      File.write(File.join(Frijolero::Config.ledger_dir, STATEMENT), changed)
+
+      post "/facturas/#{DOC}/ligar", { pick: picks }, in_ledger
+
+      assert_equal 409, last_response.status
+      assert_equal changed, statement_text
+      assert_empty commits.messages
+    end
+  end
+
+  # A ledger that does not validate with the link stays as it was.
+  def test_ligar_puts_the_file_back_when_the_ledger_does_not_validate
+    with_books(['2025-03-11', '-1044.00', 'TIENDA']) do |books, commits, picks|
+      before = statement_text
+      books.broken = true
+
+      post "/facturas/#{DOC}/ligar", { pick: picks }, in_ledger
+
+      assert_equal 422, last_response.status
+      assert_includes last_response.body, 'roto'
+      assert_equal before, statement_text
+      assert_empty commits.messages
+    end
+  end
+
+  # The gates: the document must be one of the ledger, and a pick must name a file of it.
+  def test_ligar_takes_only_a_document_and_a_file_of_the_ledger
+    with_books(['2025-03-11', '-1044.00', 'TIENDA']) do |_, commits, picks|
+      post '/facturas/aaaaaaaa-0000-4000-8000-000000000077/ligar', { pick: picks }, in_ledger
+
+      assert_equal 404, last_response.status
+
+      post "/facturas/#{DOC}/ligar", { pick: ['../../etc/passwd.beancount|1|abcdef0123456789'] }, in_ledger
+
+      assert_equal 404, last_response.status
+
+      post "/facturas/#{DOC}/ligar", { pick: ['not a pick', { 'a' => 'b' }] }, in_ledger
+
+      assert_equal 302, last_response.status, 'nothing to write'
+      post "/facturas/#{DOC}/otra", { pick: picks }, in_ledger
+
+      assert_equal 404, last_response.status
+      assert_empty commits.messages
+      refute_includes statement_text, 'cfdi:'
+    end
+  end
+
+  # A search by words replaces the candidates, whatever the amount.
+  def test_a_search_replaces_the_candidates
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-05-02', '-20.00', 'Transferencia a la tienda']) do |books|
+      get "/facturas/#{DOC}", { buscar: ' transferencia ', q: 'jabón' }, in_ledger
+
+      assert_equal 'transferencia', books.asked
+      assert_includes main, '<details class="linker" open>'
+      assert_includes main, '<time>2025-05-02</time><span>Transferencia a la tienda'
+      refute_includes main, '<time>2025-03-11</time>'
+      refute_includes main, ' checked'
+      assert_includes main, '<input type="hidden" name="q" value="jabón">'
+      assert_includes main, '<input type="search" name="buscar" value="transferencia"'
+
+      get "/facturas/#{DOC}", { buscar: 'nada' }, in_ledger
+
+      assert_includes main, 'Ninguna transacción tiene esas palabras.'
+    end
   end
 
   # The way from a transaction to its documents: a row of a statement names each one by its

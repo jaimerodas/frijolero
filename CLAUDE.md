@@ -135,7 +135,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
-| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks` and `CfdiMatch` (the `cfdi:` line that links a transaction to its document) |
+| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks`, `CfdiMatch` and `CfdiCandidates` (the `cfdi:` line that links a transaction to its document, and who writes it) |
 | `cfdi-cli.md` | `bin/cfdi` and `cfdi/`: the SAT's service and its limits, the signed messages, the settings and 1Password, the screen |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
@@ -149,6 +149,7 @@ The trust boundaries. Read the file before you change one:
 - `CfdiDocument`: an XML from a person goes to a parser, at the intake and again when its page opens, and its UUID becomes a key of the bucket (`cfdi.md`).
 - `Config::ACCOUNT_KEY`: an account key becomes a directory (`recientes-cuentas.md`).
 - `LedgerEdit`: the `file` and the `line` of a save stay inside the ledger (`editors.md`).
+- `/facturas/<uuid>/ligar`: the document of the URL, and no value of the form, goes into the `cfdi:` line of a transaction (`cfdi.md`).
 - `LedgerAccounts.openable?`: a name from a form goes into an `open` line (`editors.md`).
 - `LedgerFiles`: rledger reads nothing outside the ledger (`reports.md`).
 - `/journal?account=`: a value from the URL goes into a query (`reports.md`).
