@@ -24,7 +24,7 @@ class CfdiDetailTest < Minitest::Test
                    'Forma de pago' => 'Tarjeta de crédito', 'Método de pago' => 'Pago en una sola exhibición',
                    'Moneda' => 'MXN', 'Folio fiscal' => 'AAAAAAAA-0000-4000-8000-000000000001',
                    'Timbrado' => '2025-03-10 10:00:00' }, detail.facts)
-    assert_equal [{ title: 'Conceptos', facts: {},
+    assert_equal [{ kind: :concepts, title: 'Conceptos', facts: {},
                     heads: ['Descripción', 'Cantidad', 'Unidad', 'Precio unitario', 'Descuento', 'Importe'],
                     rows: [[['Jabón de manos, 500 ml', '53131600 · 1_B000000001_1'], '2', 'H87', 250_000_000,
                             100_000_000, 500_000_000],
@@ -49,6 +49,8 @@ class CfdiDetailTest < Minitest::Test
 
     assert_equal(['Conceptos', 'Nómina', 'Percepciones', 'Deducciones', 'Otros pagos', 'Nómina', 'Percepciones',
                   'Deducciones'], detail.sections.map { |section| section[:title] })
+    assert_equal(%i[concepts payroll payroll_lines payroll_lines payroll_lines payroll payroll_lines payroll_lines],
+                 detail.sections.map { |section| section[:kind] }, 'what each section is, for the page')
     assert_equal({ 'Fecha de pago' => '2025-12-30', 'Días pagados' => '15', 'Periodo' => '2025-12-16 a 2025-12-31' },
                  section(detail, 'Nómina')[:facts])
     assert_equal [[%w[Sueldo P1], 9_000_000_000, 0], [%w[Aguinaldo P2], 700_000_000, 300_000_000]],
@@ -95,6 +97,14 @@ class CfdiDetailTest < Minitest::Test
     detail = Frijolero::CfdiDetail.read(xml('ingreso').sub('<cfdi:Complemento>', "<cfdi:Complemento>#{block}"))
 
     assert_equal({ 'TUA' => 250_500_000, 'Codigo' => 'YR' }, section(detail, 'Aerolineas')[:facts])
+  end
+
+  def test_each_section_says_what_it_is
+    kinds = ->(name) { read(name).sections.map { |section| section[:kind] } }
+
+    assert_equal [:concepts], kinds.call('ingreso')
+    assert_equal [:payment], kinds.call('pago')
+    assert_equal %i[withheld other], kinds.call('intereses')
   end
 
   def test_it_makes_the_checks_of_the_intake

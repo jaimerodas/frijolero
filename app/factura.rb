@@ -4,6 +4,14 @@ module Frijolero
   # The page of one tax document, /facturas/<uuid>, and its XML. Reopens App, after
   # app/facturas.rb: /facturas/lista is a route of that file, and it must match first.
   class App
+    # What a document is, in plain words, by its type: issued, then received.
+    DOCUMENT_KINDS = { 'I' => ['Factura emitida', 'Factura recibida'],
+                       'E' => ['Nota de crédito emitida', 'Nota de crédito recibida'],
+                       'P' => ['Recibo de pago emitido', 'Recibo de pago recibido'],
+                       'N' => ['Recibo de nómina emitido', 'Recibo de nómina'],
+                       'T' => ['Traslado emitido', 'Traslado recibido'] }.freeze
+    UNDEFINED_FORM = '99' # FormaPago "Por definir": it says nothing of how the person paid
+
     # One document in full, read from its XML in the bucket (CfdiDetail). When the bucket or
     # the file fails, the page says so and keeps what the row has.
     get '/facturas/:uuid' do
@@ -35,6 +43,50 @@ module Frijolero
         rows = list_rows(row['year'])
         index = rows.index { |other| other['uuid'] == row['uuid'] } or return {}
         { earlier: rows[index + 1], later: (rows[index - 1] if index.positive?) }
+      end
+    end
+
+    # The headline of the page: what the document is, the other documents of its party, and its states.
+    helpers do
+      def document_kind(row)
+        return "Constancia de retenciones: #{document_type(row)}" if row['kind'] == 'retencion'
+
+        DOCUMENT_KINDS.fetch(row['type'], [row['type']] * 2)[row['direction'] == 'emitido' ? 0 : 1]
+      end
+
+      # The documents of the party of `row` in its year: how many, and the path of their list.
+      # Every foreign client has one RFC, so those go by name.
+      def party_documents(row)
+        rfc = row[row['direction'] == 'emitido' ? 'receiver_rfc' : 'issuer_rfc']
+        name = other_party(row) if Cfdis::GENERIC_RFCS.include?(rfc)
+        [Cfdis.list(Ledger.current.id, row['year'], **(name ? { query: name } : { party: rfc })).size,
+         list_path(row['year'], **(name ? { q: name } : { rfc: rfc }))]
+      end
+
+      # What the person asks of a document, each as HTML: is it in the ledger (`links`, of
+      # CfdiLinks), is it a personal deduction, how was it paid, is it cancelled. A personal
+      # deduction paid in cash needs a look: the yearly return does not take it.
+      def document_states(row, links)
+        deduction = row.values_at('direction', 'type') == %w[recibido I] && row['use'].to_s.match?(Cfdis::DEDUCTION)
+        cash = deduction && row['payment_form'] == Cfdis::CASH
+        [ledger_state(links), (h("Deducción personal: #{DEDUCTIONS.fetch(row['use'], row['use'])}") if deduction),
+         cash ? '<span class="status missing">Pagada en efectivo</span>' : payment_form(row),
+         ('<span class="status blocked">Cancelada</span>' if row['status'] == 'cancelado')].compact
+      end
+
+      def ledger_state(links)
+        return 'Sin ligar' if links.empty?
+
+        lines = links.map { |link| %(<a href="#{h(link_path(link))}">#{h("#{link[:date]} #{link[:text]}".strip)}</a>) }
+        %(<span class="status ok">En el ledger</span> #{lines.join(', ')})
+      end
+    end
+
+    helpers do
+      # How the person paid. nil for a document that states no form: a retención, a payment receipt.
+      def payment_form(row)
+        form = CfdiCatalogs::FORMS[row['payment_form']]
+        h(form) if form && row['payment_form'] != UNDEFINED_FORM
       end
 
       # A value of CfdiDetail as HTML: money, a link to another document of the ledger, a

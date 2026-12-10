@@ -439,6 +439,13 @@ dialog .fields .actions .keys { margin-left: auto; }
 /* Facturas, one document: the two parties side by side, its facts as a list of label and
    value, and its sums at the right, under the tables. */
 .document .page-head data { font-family: var(--mono); font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.document .page-head data .note { display: block; font-size: 0.875rem; font-weight: 400; text-align: right; }
+/* Its states are the one place of a note where a link is a link: the transactions of the ledger. */
+.document .states a { color: var(--accent); }
+.document .page-head + .table-wrap { margin-top: 1.5rem; }
+/* What the person does not ask for: both parties in full, the stamp, the other complements. */
+.document .fiscal { margin-top: 2.5rem; border-top: 1px solid var(--rule); }
+.document .fiscal summary { padding-block: 0.75rem; }
 .document .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 2rem; }
 .document .pair p { margin: 0 0 0.5rem; font-weight: 500; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin-block: 0.75rem 1rem; }

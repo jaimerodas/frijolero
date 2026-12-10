@@ -117,10 +117,13 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
   "Sin ligar" deja solo los que ninguna transacción nombra. Un renglón de Año
   fiscal abre los documentos de ese emisor o cliente, con su nombre como
   título y su total al final.
-  Cada documento abre su página, con todo lo que dice: las partes, los
-  conceptos con sus precios, los impuestos y, según el tipo, el recibo de
-  nómina, los pagos con las facturas que cubren o la constancia de
-  retenciones. Su regreso lleva a la lista de donde vienes, con sus filtros,
+  Cada documento abre su página. Arriba dice de quién es, qué es, su total,
+  si está en el ledger y con qué transacciones, cómo se pagó, y si es una
+  deducción personal (una pagada en efectivo lleva un aviso). Luego, lo que
+  dice: los conceptos con sus precios y los impuestos, el recibo de nómina
+  con sus percepciones y deducciones hasta el neto, los pagos con las
+  facturas que cubren, o la constancia de retenciones. "Datos fiscales"
+  guarda el resto: las dos partes completas, el folio fiscal y el timbre. Su regreso lleva a la lista de donde vienes, con sus filtros,
   y sus flechas al documento anterior y al siguiente de esa lista. Al
   imprimirla sale solo el documento.
 

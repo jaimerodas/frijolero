@@ -8,7 +8,10 @@ module Frijolero
   #
   # - `parties`: the issuer and the receiver, each { title:, name:, facts: }.
   # - `facts` and `totals`: { label => value }.
-  # - `sections`: each { title:, facts:, heads:, rows: }, a list of facts, a table or both.
+  # - `sections`: each { kind:, title:, facts:, heads:, rows: }, a list of facts, a table or
+  #   both. `kind` says what the section is, so that a page can choose where it goes:
+  #   :concepts, :related, :payroll (the facts of a payroll receipt), :payroll_lines,
+  #   :payment, :withheld, and :other for any other complement.
   #
   # A value is a String, an Integer (money, in millionths), { uuid: } (another document,
   # which the page links when the ledger has it) or [value, note].
@@ -42,9 +45,9 @@ module Frijolero
       def facts(element, spec) = spec.to_h { |label, name| [label, cell(label, element, name)] }.compact
 
       # A table with one row per element. The block gives the first cell of a row.
-      def table(title, first, elements, spec, facts = {})
+      def table(kind, title, first, elements, spec)
         rows = elements.map { |element| [yield(element), *spec.map { |label, name| cell(label, element, name) }] }
-        { title: title, facts: facts, heads: [first, *spec.keys], rows: rows }
+        { kind: kind, title: title, facts: {}, heads: [first, *spec.keys], rows: rows }
       end
 
       def party(title, element, name, spec) = { title: title, name: value(element, name), facts: facts(element, spec) }
@@ -85,9 +88,10 @@ module Frijolero
 
         # The one concept of a payment receipt says nothing: 'Pago', with no amount.
         def concepts(root)
-          return table('Conceptos', nil, [], {}) if value(root, 'TipoDeComprobante') == 'P'
+          return table(:concepts, 'Conceptos', nil, [], {}) if value(root, 'TipoDeComprobante') == 'P'
 
-          table('Conceptos', 'Descripción', children(child(root, 'Conceptos'), 'Concepto'), CONCEPT) do |concept|
+          concepts = children(child(root, 'Conceptos'), 'Concepto')
+          table(:concepts, 'Conceptos', 'Descripción', concepts, CONCEPT) do |concept|
             [value(concept, 'Descripcion'), note(concept)]
           end
         end
@@ -105,7 +109,8 @@ module Frijolero
           children(root, 'CfdiRelacionados').map do |group|
             relation = value(group, 'TipoRelacion')
             title = "Documentos relacionados: #{CfdiCatalogs::RELATIONS.fetch(relation, relation)}"
-            table(title, 'Documento', children(group, 'CfdiRelacionado'), {}) { |doc| { uuid: value(doc, 'UUID') } }
+            related = children(group, 'CfdiRelacionado')
+            table(:related, title, 'Documento', related, {}) { |doc| { uuid: value(doc, 'UUID') } }
           end
         end
 
@@ -175,7 +180,7 @@ module Frijolero
 
         # A retención can leave the code of the tax out, and that amount is ISR (see CfdiDocument).
         def withheld(totals)
-          table('Impuestos retenidos', 'Impuesto', children(totals, 'ImpRetenidos'), WITHHELD) do |line|
+          table(:withheld, 'Impuestos retenidos', 'Impuesto', children(totals, 'ImpRetenidos'), WITHHELD) do |line|
             tax(value(line, 'ImpuestoRet', 'Impuesto') || CfdiDocument::Xml::ISR)
           end
         end
@@ -217,9 +222,9 @@ module Frijolero
         def payroll(nomina)
           period = { 'Periodo' => "#{value(nomina, 'FechaInicialPago')} a #{value(nomina, 'FechaFinalPago')}" }
           facts = facts(nomina, PAYROLL).merge(period, facts(child(nomina, 'Receptor'), WORKER))
-          [{ title: 'Nómina', facts: facts, heads: [], rows: [] },
+          [{ kind: :payroll, title: 'Nómina', facts: facts, heads: [], rows: [] },
            *PAYROLL_LINES.map do |title, (group, name, spec)|
-             table(title, 'Concepto', children(child(nomina, group), name), spec) do |line|
+             table(:payroll_lines, title, 'Concepto', children(child(nomina, group), name), spec) do |line|
                [value(line, 'Concepto'), value(line, 'Clave')]
              end
            end]
@@ -227,9 +232,10 @@ module Frijolero
 
         def payment(payment)
           title = "Pago del #{value(payment, 'FechaPago').to_s[0, 10]}"
-          table(title, 'Documento', children(payment, 'DoctoRelacionado'), PAID, facts(payment, PAYMENT)) do |paid|
-            [{ uuid: value(paid, 'IdDocumento') }, [value(paid, 'Serie'), value(paid, 'Folio')].compact.join(' ')]
+          paid = table(:payment, title, 'Documento', children(payment, 'DoctoRelacionado'), PAID) do |doc|
+            [{ uuid: value(doc, 'IdDocumento') }, [value(doc, 'Serie'), value(doc, 'Folio')].compact.join(' ')]
           end
+          paid.merge(facts: facts(payment, PAYMENT))
         end
 
         # ponytail: one fact per attribute name, so the second of two equal children of a
@@ -238,7 +244,7 @@ module Frijolero
           facts = attributes(block).to_h do |attribute|
             [label(attribute.name), attribute.value.match?(MONEY) ? micros(attribute.value) : attribute.value]
           end
-          { title: label(block.name), facts: facts, heads: [], rows: [] }
+          { kind: :other, title: label(block.name), facts: facts, heads: [], rows: [] }
         end
 
         def attributes(block)

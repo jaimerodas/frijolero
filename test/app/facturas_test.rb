@@ -487,6 +487,7 @@ class FacturasTest < Minitest::Test
     end
   end
 
+  # The page of a purchase: who it is from, its states, what was bought, and the rest folded.
   def test_a_document_has_its_page_from_its_xml
     store('ingreso')
 
@@ -494,17 +495,112 @@ class FacturasTest < Minitest::Test
 
     assert_equal 200, last_response.status
     assert_ledger_links(last_response.body)
+    assert_includes last_response.body, '<title>TIENDA DE EJEMPLO &amp; HIJOS · Facturas'
     assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">‹ Documentos de 2025</a>)
     assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001/xml">XML</a>)
-    assert_includes main, '<h1>Ingreso</h1>'
-    assert_includes main, 'Folio A 17 · Recibida el 2025-03-10'
-    assert_includes main, '<p>TIENDA DE EJEMPLO &amp; HIJOS</p>'
-    assert_includes main, '<div><dt>Forma de pago</dt><dd>Tarjeta de crédito</dd></div>'
+    assert_includes main, '<h1>TIENDA DE EJEMPLO &amp; HIJOS</h1>'
+    assert_includes main, '<p class="note">Factura recibida · 2025-03-10 · TIE010101AB2</p>'
+    assert_includes main, '<p class="note states">Sin ligar · Tarjeta de crédito</p>'
+    assert_includes main, '<data value="1044000000">1,044.00 MXN</data>'
     assert_includes main, '<tr><th scope="row">Jabón de manos, 500 ml' \
-                          '<span class="note">53131600 · 1_B000000001_1</span>' \
-                          "</th>#{cell('Cantidad', 2)}#{cell('Unidad', 'H87')}#{cell('Precio unitario', '250.00')}" \
+                          "</th>#{cell('Cantidad', 2)}#{cell('Precio unitario', '250.00')}" \
                           "#{cell('Descuento', '100.00')}#{cell('Importe', '500.00')}</tr>"
     assert_includes main, '<div><dt>IVA 16%</dt><dd>144.00</dd></div><div><dt>Total</dt><dd>1,044.00</dd></div>'
+    refute_includes main, '<h2>Conceptos</h2>', 'the table says what it is'
+
+    seen, folded = main.split('<details class="fiscal">')
+    refute_includes seen, '53131600', 'no code of the SAT before the fold'
+    refute_includes seen, 'JUAN PEREZ PEREZ', 'the receiver is the person'
+    assert_includes folded, '<summary>Datos fiscales</summary>'
+    assert_includes folded, '<p>JUAN PEREZ PEREZ</p>'
+    assert_includes folded, '<div><dt>Folio</dt><dd>A 17</dd></div>'
+    assert_includes folded, '<div><dt>Folio fiscal</dt><dd>AAAAAAAA-0000-4000-8000-000000000001</dd></div>'
+  end
+
+  # A column that no row fills does not show.
+  def test_a_document_hides_a_column_that_is_empty
+    Frijolero::Cfdis.store(xml('ingreso').gsub(' Descuento="100.00"', ''), pdfs: @pdfs)
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    seen = main.split('<details').first
+    assert_includes seen, cell('Importe', '500.00')
+    refute_includes seen, 'Descuento</th>'
+  end
+
+  # The other documents of the party in the year are one click away.
+  def test_a_document_links_to_the_other_documents_of_its_party
+    store('ingreso')
+    Frijolero::Cfdis.store(xml('ingreso').sub('8000-000000000001', '8000-0000000000A1'), pdfs: @pdfs)
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    list = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;rfc=TIE010101AB2"
+    assert_includes main, %(TIE010101AB2 · <a href="#{list}">2 documentos en 2025</a></p>)
+    assert_ledger_links(last_response.body)
+  end
+
+  # A personal deduction says so, and one paid in cash needs a look.
+  def test_a_personal_deduction_says_so_and_warns_of_cash
+    store('deduccion')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000002', {}, in_ledger
+
+    assert_includes main, '<p class="note states">Sin ligar · ' \
+                          'Deducción personal: Honorarios médicos, dentales y hospitalarios · ' \
+                          '<span class="status missing">Pagada en efectivo</span></p>'
+
+    Frijolero::DB.execute("UPDATE cfdis SET payment_form = '04', status = 'cancelado'")
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000002', {}, in_ledger
+
+    assert_includes main, 'hospitalarios · Tarjeta de crédito · <span class="status blocked">Cancelada</span></p>'
+  end
+
+  # A payroll receipt: the pay date and the period, each block of lines, and the sums that
+  # give the deposit. The facts of the worker are fiscal.
+  def test_a_payroll_receipt_adds_up_to_its_deposit
+    store('nomina')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000004', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_includes main, '<h1>PATRON DE EJEMPLO</h1>'
+    assert_includes main, '<p class="note">Recibo de nómina · pagado el 2025-12-30 · 2025-12-16 a 2025-12-31 · ' \
+                          '15 días · PAT010101AB4</p>'
+    seen, folded = main.split('<details class="fiscal">')
+    assert_equal %w[Percepciones Deducciones], seen.scan(%r{<h2>(.*?)</h2>}).flatten.uniq.first(2)
+    refute_includes seen, 'Pago de nómina', 'the one concept of a payroll receipt says nothing'
+    assert_includes seen, '<dl class="facts sums"><div><dt>Percepciones</dt><dd>10,500.00</dd></div>'
+    assert_includes seen, '<div><dt>Deducciones</dt><dd>-2,300.00</dd></div>' \
+                          '<div><dt>Neto</dt><dd>8,200.00</dd></div></dl>'
+    assert_includes folded, '<h2>Nómina</h2>'
+  end
+
+  # A document in another currency has its total in pesos too, at its own rate.
+  def test_a_document_in_another_currency_has_its_total_in_pesos
+    store('emitida')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000003', {}, in_ledger
+
+    assert_includes main, '<h1>Acme, Inc.</h1>'
+    assert_includes main, 'Factura emitida · 2025-04-01 · XEXX010101000'
+    assert_includes main, '1,000.00 USD<span class="note">20,500.00 MXN</span></data>'
+  end
+
+  # A retención is what it withheld and what its complement states: nothing of it is folded.
+  def test_a_retencion_shows_its_period_and_its_complement
+    store('intereses')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000006', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_includes main, '<h1>BANCO DE EJEMPLO</h1>'
+    assert_includes main, 'Constancia de retenciones: Intereses · 2026-02-17 · Meses 01 a 12 de 2025 · BAN010101AB6'
+    assert_includes main, '<p class="note states">Sin ligar</p>', 'a retención states no payment form'
+    seen = main.split('<details class="fiscal">').first
+    assert_includes seen, '<h2>Impuestos retenidos</h2>'
+    assert_includes seen, '<dt>Interés real</dt>'
   end
 
   # The transactions of the ledger that name the document (CfdiLinks), in the order of their dates.
@@ -525,17 +621,10 @@ class FacturasTest < Minitest::Test
     get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
 
     file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount"
-    assert_includes main, %(<p class="note">En el ledger: <a href="#{file}#L6">2025-03-02 ANTICIPO TIENDA</a> · ) +
-                          %(<a href="#{file}#L1">2025-03-11 Tienda: Jabón</a></p>)
+    lines = %(<a href="#{file}#L6">2025-03-02 ANTICIPO TIENDA</a>, <a href="#{file}#L1">2025-03-11 Tienda: Jabón</a>)
+    state = '<span class="status ok">En el ledger</span>'
+    assert_includes main, %(<p class="note states">#{state} #{lines} · Tarjeta de crédito</p>)
     assert_ledger_links(last_response.body)
-  end
-
-  def test_a_document_that_no_transaction_names_says_nothing_of_the_ledger
-    store('ingreso')
-
-    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
-
-    refute_includes main, 'En el ledger'
   end
 
   # The way from a transaction to its documents: a row of a statement names each one by its
@@ -616,8 +705,10 @@ class FacturasTest < Minitest::Test
 
     assert_equal 502, last_response.status
     assert_includes main, 'No se pudo leer el XML de este documento'
-    assert_includes main, '<h1>Ingreso</h1>'
+    assert_includes main, '<h1>TIENDA DE EJEMPLO &amp; HIJOS</h1>'
+    assert_includes main, '<p class="note states">Sin ligar · Tarjeta de crédito</p>', 'the row has the states'
     assert_includes main, '<dd>TIENDA DE EJEMPLO &amp; HIJOS</dd>'
+    refute_includes main, 'Datos fiscales'
   end
 
   def test_the_header_has_the_section

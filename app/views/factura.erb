@@ -1,9 +1,10 @@
 <%
-  # One document, from its XML (`detail`, a CfdiDetail). Without it, when the bucket or the
-  # file failed, the page has what the row keeps.
-  issued = row['direction'] == 'emitido'
-  title = document_type(row)
-  folio = detail && detail.folio[/.+/]
+  # One document, for the person: who it is from, its states, and what it says. `detail` is a
+  # CfdiDetail, from the XML. Without it, when the bucket or the file failed, the page has
+  # what the row keeps. What the person does not ask for is folded in "Datos fiscales".
+  party = other_party(row)
+  invoice = row['kind'] == 'cfdi'
+  payroll = invoice && row['type'] == 'N'
   # The way back and the arrows keep the filters of the list that the person came from.
   keep = list_keep
   step = lambda do |other, label, glyph|
@@ -16,21 +17,44 @@
 
     %(<dl class="facts#{" #{kind}" if kind}">#{pairs.map { |label, value| "<div><dt>#{h(label)}</dt><dd>#{detail_value(value)}</dd></div>" }.join}</dl>)
   end
+  # A column with no value in any row does not show.
   table = lambda do |heads, rows|
     next '' if rows.empty?
 
-    head = heads.each_with_index.map { |heading, i| %(<th#{' class="amount"' if i.positive?}>#{h(heading)}</th>) }
-    body = rows.map do |first, *rest|
-      cells = rest.each_with_index.map { |value, i| %(<td class="amount" data-label="#{h(heads[i + 1])}">#{detail_value(value)}</td>) }
-      %(<tr><th scope="row">#{detail_value(first)}</th>#{cells.join}</tr>)
+    shown = (1...heads.size).select { |i| rows.any? { |row| row[i] } }
+    head = [0, *shown].map { |i| %(<th#{' class="amount"' if i.positive?}>#{h(heads[i])}</th>) }
+    body = rows.map do |cells|
+      rest = shown.map { |i| %(<td class="amount" data-label="#{h(heads[i])}">#{detail_value(cells[i])}</td>) }
+      %(<tr><th scope="row">#{detail_value(cells.first)}</th>#{rest.join}</tr>)
     end
     %(<div class="table-wrap"><table class="parties"><thead><tr>#{head.join}</tr></thead><tbody>#{body.join}</tbody></table></div>)
   end
+  section = ->(part) { "#{facts.(part[:facts], 'wide')}#{table.(part[:heads], part[:rows])}" }
+  # A concept for the person: without the SAT's codes under it, and without its unit.
+  plain = lambda do |part|
+    unit = part[:heads].index('Unidad')
+    cut = ->(cells) { cells.reject.with_index { |_, i| i == unit } }
+    part.merge(heads: cut.(part[:heads]), rows: part[:rows].map { |first, *rest| cut.([Array(first).first, *rest]) })
+  end
+  # What the document is comes first: its concepts, the lines of a payroll receipt, its
+  # payments, what a retención withheld and states. The facts of the worker and any other
+  # complement of an invoice are fiscal. The one concept of a payroll receipt says nothing.
+  fiscal, body = (detail ? detail.sections : []).partition { |part| part[:kind] == :payroll || (part[:kind] == :other && invoice) }
+  body = body.reject { |part| payroll && part[:kind] == :concepts }.map { |part| part[:kind] == :concepts ? plain.(part) : part }
+  work = fiscal.find { |part| part[:kind] == :payroll }&.fetch(:facts) || {}
+  about = [document_kind(row), *(if payroll then [("pagado el #{row['paid_on']}" if row['paid_on']), work['Periodo'], (work['Días pagados'] && "#{work['Días pagados']} días")]
+                                 else [row['issued_at'][0, 10], (detail.facts['Periodo'] if detail && !invoice)] end),
+           row[row['direction'] == 'emitido' ? 'receiver_rfc' : 'issuer_rfc']].compact
+  count, others = party_documents(row)
+  # A payroll receipt adds up to the deposit: its income less its deductions.
+  lines = ->(title) { body.select { |part| part[:title] == title }.sum { |part| part[:rows].sum { |cells| cells.grep(Integer).sum } } }
+  sums = if payroll then { 'Percepciones' => lines.('Percepciones'), 'Otros pagos' => lines.('Otros pagos').then { |sum| sum unless sum.zero? }, 'Deducciones' => -lines.('Deducciones'), 'Neto' => row['total'] }.compact
+         else detail ? detail.totals : {} end
 %>
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <%= head("#{title} · Facturas") %>
+  <%= head("#{party} · Facturas") %>
 </head>
 <body>
   <%= topbar %>
@@ -38,29 +62,35 @@
     <div class="account-nav"><a href="<%= h(list_path(row['year'], **keep)) %>">‹ Documentos de <%= row['year'] %></a><nav class="tabs" aria-label="Documento"><span class="period"><%= step.(around[:earlier], 'Anterior', '&lsaquo;') %><%= step.(around[:later], 'Siguiente', '&rsaquo;') %></span><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>">XML</a></nav></div>
     <header class="page-head">
       <hgroup>
-        <h1><%= h(title) %></h1>
-        <p class="note"><% if folio %>Folio <%= h(folio) %> · <% end %><%= issued ? 'Emitida' : 'Recibida' %> el <%= h(row['issued_at'][0, 10]) %><% if row['status'] == 'cancelado' %> · cancelada<% end %></p>
-        <% unless links.empty? %><p class="note">En el ledger: <%= links.map { |link| %(<a href="#{h(link_path(link))}">#{h("#{link[:date]} #{link[:text]}".strip)}</a>) }.join(' · ') %></p><% end %>
+        <h1><%= h(party) %></h1>
+        <p class="note"><%= about.map { |text| h(text) }.join(' · ') %><% if count > 1 %> · <a href="<%= h(others) %>"><%= count %> documentos en <%= row['year'] %></a><% end %></p>
+        <p class="note states"><%= document_states(row, links).join(' · ') %></p>
       </hgroup>
-      <% unless row['currency'] == 'XXX' %><data value="<%= row['total'] %>"><%= pesos(row['total']) %> <%= h(row['currency']) %></data><% end %>
+      <% unless row['currency'] == 'XXX' %><data value="<%= row['total'] %>"><%= pesos(row['total']) %> <%= h(row['currency']) %><% unless row['currency'] == 'MXN' %><span class="note"><%= pesos(Frijolero::Cfdis.pesos(row, 'total')) %> MXN</span><% end %></data><% end %>
     </header>
     <% if detail %>
-      <div class="pair">
-        <% detail.parties.each do |party| %>
-          <section>
-            <h2><%= party[:title] %></h2>
-            <p><%= h(party[:name] || party[:facts]['RFC']) %></p>
-            <%= facts.(party[:facts]) %>
-          </section>
-        <% end %>
-      </div>
-      <%= facts.(detail.facts, 'wide') %>
-      <% detail.sections.each do |section| %>
-        <h2><%= h(section[:title]) %></h2>
-        <%= facts.(section[:facts], 'wide') %>
-        <%= table.(section[:heads], section[:rows]) %>
+      <% body.each do |part| %>
+        <% unless part[:kind] == :concepts %><h2><%= h(part[:title]) %></h2><% end %>
+        <%= section.(part) %>
       <% end %>
-      <%= facts.(detail.totals, 'sums') %>
+      <%= facts.(sums, 'sums') %>
+      <details class="fiscal">
+        <summary>Datos fiscales</summary>
+        <div class="pair">
+          <% detail.parties.each do |side| %>
+            <section>
+              <h2><%= side[:title] %></h2>
+              <p><%= h(side[:name] || side[:facts]['RFC']) %></p>
+              <%= facts.(side[:facts]) %>
+            </section>
+          <% end %>
+        </div>
+        <%= facts.({ 'Folio' => detail.folio[/.+/] }.compact.merge(detail.facts), 'wide') %>
+        <% fiscal.each do |part| %>
+          <h2><%= h(part[:title]) %></h2>
+          <%= section.(part) %>
+        <% end %>
+      </details>
     <% else %>
       <p>No se pudo leer el XML de este documento. Intenta de nuevo en un momento.</p>
       <%= facts.({ 'Emisor' => row['issuer_name'] || row['issuer_rfc'], 'Receptor' => row['receiver_name'] || row['receiver_rfc'], 'Folio fiscal' => row['uuid'] }) %>
