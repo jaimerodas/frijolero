@@ -15,7 +15,7 @@ module Frijolero
     # What `store` did with a document: `created` is false when the ledger had it already.
     Stored = Data.define(:uuid, :created)
     # The tables of the tax year page, each a list of hashes with symbol keys.
-    Year = Data.define(:payroll, :retentions, :issued, :deductions) do
+    Year = Data.define(:payroll, :retentions, :issued, :deductions, :others) do
       # The figures over the tables, each a sum of their totals. The income is the salary
       # (taxed and exempt), the amount of each retención (its nominal interest when it
       # states one) and the invoices before IVA. The net is what reached the person: the
@@ -156,7 +156,7 @@ module Frijolero
         received, issued = docs.partition { |doc| doc['direction'] == 'recibido' }
         invoices, retentions = received.partition { |doc| doc['kind'] == 'cfdi' }
         Year.new(payroll: payroll(invoices.select { |doc| doc['type'] == 'N' }), retentions: retentions(retentions),
-                 issued: issued(issued), deductions: deductions(invoices))
+                 issued: issued(issued), deductions: deductions(invoices), others: others(invoices))
       end
 
       private
@@ -207,6 +207,12 @@ module Frijolero
       def issued(docs)
         invoices = docs.select { |doc| doc['kind'] == 'cfdi' && %w[I E].include?(doc['type']) }
         grouped(invoices, 'receiver', method(:client)) { |group| net(group) }.sort_by { |row| -row[:total] }
+      end
+
+      # The rest of the received invoices, by issuer: the purchases, which are in no figure.
+      def others(docs)
+        rest = docs.select { |doc| %w[I E].include?(doc['type']) && !DEDUCTION.match?(doc['use']) }
+        grouped(rest, 'issuer') { |group| net(group) }.sort_by { |row| [-row[:total], row[:rfc]] }
       end
 
       def net(group)

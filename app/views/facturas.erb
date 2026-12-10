@@ -32,7 +32,7 @@
   <main>
     <%= erb :_facturas_head, layout: false, locals: { years: years, year: year, keep: {} } %>
     <% if summary && summary.to_h.values.all?(&:empty?) %>
-      <p>Ningún documento de <%= year %> es un recibo de nómina, una constancia de retenciones, una factura que emitiste o una deducción personal. Todos están en la <a href="<%= h(list_path(year)) %>">lista</a>.</p>
+      <p>Ningún documento de <%= year %> lleva montos que sumar. Todos están en la <a href="<%= h(list_path(year)) %>">lista</a>.</p>
     <% elsif summary %>
       <%
         # Each figure: its amount and, as its title, what it adds up. A figure of deductions that is zero does not show.
@@ -45,9 +45,11 @@
           'Deducciones personales' => [totals[:personal], 'El total de tus facturas con uso de deducción personal. No se resta del neto y no aplica los topes de la ley.']
         }.reject { |label, (amount, _)| label.start_with?('Deducciones') && amount.zero? }
       %>
+      <% unless totals.values.all?(&:zero?) %>
       <dl class="figures">
         <% figures.each do |label, (amount, title)| %><div<% if label == 'Neto' %> class="result"<% end %> title="<%= h(title) %>"><dt><%= label %></dt><dd><%= pesos(amount) %></dd></div><% end %>
       </dl>
+      <% end %>
 
       <% unless summary.payroll.empty? %>
         <h2>Sueldos y salarios</h2>
@@ -70,6 +72,11 @@
         <h2>Deducciones personales</h2>
         <%= table.(summary.deductions, 'Concepto', { total: 'Total', cash: 'En efectivo' }) { |row| %(<a href="#{h(list_path(year, uso: row[:use]))}">#{h(Frijolero::App::DEDUCTIONS.fetch(row[:use]))}</a>) } %>
         <p class="note">Revisa lo pagado en efectivo: varias de estas deducciones solo cuentan con pago por tarjeta, transferencia o cheque.</p>
+      <% end %>
+
+      <% unless summary.others.empty? %>
+        <h2>Otras facturas que recibiste</h2>
+        <%= table.(summary.others, 'Emisor', { subtotal: 'Subtotal', tax: 'IVA', total: 'Total' }) { |row| party.(row, direccion: 'recibido', q: row[:rfc]) } %>
       <% end %>
     <% end %>
   </main>

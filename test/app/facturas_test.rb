@@ -191,9 +191,28 @@ class FacturasTest < Minitest::Test
     assert_includes main, cell('Monto', '1,602.12')
   end
 
-  # A year of plain purchases: its documents are in the list.
-  def test_a_year_with_no_table_points_to_the_list
+  # A year of plain purchases has their table and no figures: every one would be zero.
+  def test_the_other_invoices_have_the_last_table
     store('ingreso')
+
+    get '/facturas', {}, in_ledger
+
+    assert_equal ['Otras facturas que recibiste'], main.scan(%r{<h2>(.*?)</h2>}).flatten
+    refute_includes main, 'class="figures"'
+    link = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;direccion=recibido&amp;q=TIE010101AB2"
+    assert_includes main, %(<tr><th scope="row"><a href="#{link}">TIENDA DE EJEMPLO &amp; HIJOS</a></th>) +
+                          cell('Documentos', 1) + cell('Subtotal', '900.00') + cell('IVA', '144.00') +
+                          cell('Total', '1,044.00')
+
+    store(*ALL)
+    get '/facturas', {}, in_ledger
+
+    assert_equal 'Otras facturas que recibiste', main.scan(%r{<h2>(.*?)</h2>}).flatten.last
+  end
+
+  # A year of payment receipts only: its documents are in the list.
+  def test_a_year_with_no_table_points_to_the_list
+    store('pago')
 
     get '/facturas', {}, in_ledger
 

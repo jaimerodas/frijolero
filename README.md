@@ -96,11 +96,12 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los suben a la app (ver
   anual. Arriba van las cifras del año: ingresos, impuestos retenidos,
   deducciones de nómina, el neto que te llegó y tus deducciones personales.
   Abajo, sueldos por patrón (gravado, exento, ISR retenido, IMSS), intereses y
-  otras retenciones por emisor, las facturas que emitiste por cliente, y tus
-  deducciones personales por concepto, con lo que pagaste en efectivo. Cada
-  tabla aparece solo si ese año tiene documentos de ese tipo, y una tabla
-  larga muestra sus 10 renglones mayores y suma el resto en "Otros", que
-  abre todos. La página no calcula el impuesto.
+  otras retenciones por emisor, las facturas que emitiste por cliente, tus
+  deducciones personales por concepto, con lo que pagaste en efectivo, y al
+  final el resto de las facturas que recibiste por emisor, que no entran en
+  las cifras. Cada tabla aparece solo si ese año tiene documentos de ese
+  tipo, y una tabla larga muestra sus 10 renglones mayores y suma el resto en
+  "Otros", que abre todos. La página no calcula el impuesto.
 - Lista: los documentos del año, con filtros y el XML de cada uno.
 
 ## Documentación

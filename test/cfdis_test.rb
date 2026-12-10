@@ -126,6 +126,25 @@ class CfdisTest < Minitest::Test
     assert_equal [{ subtotal: pesos(20_500), tax: 0, isr: 0, iva: 0, total: pesos(20_500), rfc: 'XEXX010101000',
                     name: 'Acme, Inc.', count: 1 }], year.issued, 'dollars at the rate of the invoice'
     assert_equal [{ use: 'D01', count: 1, total: pesos(800), cash: pesos(800) }], year.deductions
+    assert_equal [{ subtotal: pesos(900), tax: pesos(144), isr: 0, iva: 0, total: pesos(1044), rfc: 'TIE010101AB2',
+                    name: 'TIENDA DE EJEMPLO & HIJOS', count: 1 }], year.others, 'no deduction and no payment receipt'
+  end
+
+  # A purchase is in no figure: it is not income, and the return does not take it.
+  def test_the_other_invoices_change_no_figure
+    store('nomina')
+    before = Cfdis.year('test', 2025).totals
+    store('ingreso')
+
+    assert_equal before, Cfdis.year('test', 2025).totals
+  end
+
+  def test_a_credit_note_takes_away_from_its_issuer
+    store('ingreso')
+    Cfdis.store(xml('ingreso').sub('TipoDeComprobante="I"', 'TipoDeComprobante="E"')
+                              .sub('8000-000000000001', '8000-000000000011'), pdfs: @pdfs)
+
+    assert_equal([[2, 0]], Cfdis.year('test', 2025).others.map { |row| row.values_at(:count, :total) })
   end
 
   # Each figure is a sum of totals of the tables: salary 10,500, retenciones 1,123.24 (the
@@ -149,7 +168,8 @@ class CfdisTest < Minitest::Test
     store(*ALL)
     Frijolero::DB.execute("UPDATE cfdis SET status = 'cancelado'")
 
-    assert_equal Cfdis::Year.new(payroll: [], retentions: [], issued: [], deductions: []), Cfdis.year('test', 2025)
+    assert_equal Cfdis::Year.new(payroll: [], retentions: [], issued: [], deductions: [], others: []),
+                 Cfdis.year('test', 2025)
   end
 
   # Every foreign client has the RFC XEXX010101000, so the name tells them apart, and a
