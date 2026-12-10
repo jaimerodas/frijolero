@@ -45,9 +45,13 @@ module Frijolero
     # The `type` filter of `list`: the kind and the type of the documents that it takes.
     TYPES = { 'I' => %w[cfdi I], 'E' => %w[cfdi E], 'P' => %w[cfdi P], 'N' => %w[cfdi N],
               'R' => ['retencion', nil] }.freeze
-    SEARCH = "(#{%w[issuer_rfc issuer_name receiver_rfc receiver_name].map do |column|
+    # What `query` reads: the RFC and the name of both parties, the folio fiscal, and what the
+    # concepts of the document say.
+    CONCEPT = 'EXISTS (SELECT 1 FROM cfdi_lines WHERE cfdi_lines.ledger_id = cfdis.ledger_id ' \
+              "AND cfdi_lines.uuid = cfdis.uuid AND kind = 'concepto' AND description LIKE ? ESCAPE '\\')"
+    SEARCH = "(#{[*%w[issuer_rfc issuer_name receiver_rfc receiver_name uuid].map do |column|
       "#{column} LIKE ? ESCAPE '\\'"
-    end.join(' OR ')})".freeze
+    end, CONCEPT].join(' OR ')})".freeze
 
     class << self
       # Reads the XML, puts it in the bucket (`pdfs`: an S3 or a LocalPdfs) and writes its
@@ -63,12 +67,6 @@ module Frijolero
       end
 
       def find(ledger_id, uuid) = DB.first('SELECT * FROM cfdis WHERE ledger_id = ? AND uuid = ?', ledger_id, uuid.to_s)
-
-      # Who a document is from, for the person: its client when they issued it, else its issuer.
-      def other_party(row)
-        side = row['direction'] == 'emitido' ? 'receiver' : 'issuer'
-        row["#{side}_name"] || row["#{side}_rfc"]
-      end
 
       # The tax years that have a document, the latest first.
       def years(ledger_id)
@@ -87,14 +85,13 @@ module Frijolero
       end
 
       # The documents of one tax year, the latest first. The filters: `direction`, `type` (a
-      # key of TYPES), `use` (a UsoCFDI) and `query` (a part of the RFC or the name of
-      # either party).
+      # key of TYPES), `use` (a UsoCFDI) and `query` (a part of what SEARCH reads).
       def list(ledger_id, year, filters = {})
         kind, code = TYPES[filters[:type]]
         query = filters[:query] && "%#{filters[:query].to_s.gsub(/[\\%_]/) { |char| "\\#{char}" }}%"
         where = { 'ledger_id = ?' => ledger_id, 'year = ?' => year, 'direction = ?' => filters[:direction],
                   'kind = ?' => kind, 'type = ?' => code, 'use = ?' => filters[:use],
-                  SEARCH => query && ([query] * 4) }.compact
+                  SEARCH => query && ([query] * SEARCH.count('?')) }.compact
         DB.execute("SELECT * FROM cfdis WHERE #{where.keys.join(' AND ')} ORDER BY issued_at DESC, uuid",
                    *where.values.flatten)
       end

@@ -310,6 +310,27 @@ class FacturasTest < Minitest::Test
     assert_includes main, 'Ningún documento de 2025 con esos filtros'
   end
 
+  # A search looks in the year of the page, and says which other years have results.
+  def test_a_search_says_which_other_years_have_results
+    store(*ALL)
+    Frijolero::DB.execute("UPDATE cfdis SET year = 2024 WHERE uuid LIKE '%1'")
+
+    get '/facturas/lista', { period: '2025', q: 'rollos', direccion: 'recibido' }, in_ledger
+
+    assert_includes main, 'Ningún documento de 2025 con esos filtros'
+    other = "#{LEDGER_ROOT}/facturas/lista?period=2024&amp;direccion=recibido&amp;q=rollos"
+    assert_includes main, %(<p class="note">En otros años: <a href="#{other}">2024 (1)</a></p>)
+
+    get '/facturas/lista', { period: '2024', q: 'rollos' }, in_ledger
+
+    assert_includes main, '<h2>1 documento</h2>'
+    refute_includes main, 'En otros años'
+
+    get '/facturas/lista', { period: '2025' }, in_ledger
+
+    refute_includes main, 'En otros años', 'only a search says it'
+  end
+
   def test_a_cancelled_document_says_so_in_the_list
     store('ingreso')
     Frijolero::DB.execute("UPDATE cfdis SET status = 'cancelado'")

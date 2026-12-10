@@ -25,7 +25,7 @@
             <option value="">Todos los tipos</option>
             <% types.each do |value, label| %><option value="<%= value %>"<% if filters[:type] == value %> selected<% end %>><%= label %></option><% end %>
           </select>
-          <input type="search" name="q" value="<%= h(filters[:query]) %>" aria-label="Buscar" placeholder="Nombre o RFC">
+          <input type="search" name="q" value="<%= h(filters[:query]) %>" aria-label="Buscar" placeholder="Nombre, RFC o concepto">
           <button type="submit">Buscar</button>
         </form>
       </header>
@@ -53,6 +53,7 @@
           </table>
         </div>
       <% end %>
+      <% unless others.empty? %><p class="note">En otros años: <%= others.sort.reverse.map { |other, count| %(<a href="#{h(list_path(other, **keep))}">#{other} (#{count})</a>) }.join(' · ') %></p><% end %>
     <% end %>
   </main>
 </body>

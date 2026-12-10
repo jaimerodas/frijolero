@@ -109,6 +109,8 @@ class CfdisTest < Minitest::Test
     assert_equal [2], list.call(use: 'D01')
     assert_equal [5], list.call(query: 'telefonos')
     assert_equal [6], list.call(query: 'BAN010101AB6', type: 'R')
+    assert_equal [1], list.call(query: 'rollos'), 'what a document says was bought'
+    assert_equal [2], list.call(query: '8000-000000000002'), 'a part of the folio fiscal'
     assert_empty list.call(query: '%')
     assert_empty Cfdis.list('test', 2024)
   end

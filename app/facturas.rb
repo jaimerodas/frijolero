@@ -32,8 +32,8 @@ module Frijolero
     get '/facturas/lista' do
       years = Cfdis.years(Ledger.current.id)
       year = tax_year(years)
-      erb :facturas_lista, locals: { years: years, year: year, filters: list_filters,
-                                     rows: year ? Cfdis.list(Ledger.current.id, year, **list_filters) : [] }
+      rows = year ? Cfdis.list(Ledger.current.id, year, **list_filters) : []
+      erb :facturas_lista, locals: { years:, year:, rows:, filters: list_filters, others: other_years(years - [year]) }
     end
 
     # One document in full, read from its XML in the bucket (CfdiDetail). When the bucket or
@@ -83,8 +83,16 @@ module Frijolero
       def document_summary(uuid)
         row = Cfdis.find(Ledger.current.id, uuid)
         { fecha: row['issued_at'][0, 10], clase: row['kind'], tipo: row['type'], direccion: row['direction'],
-          nombre: Cfdis.other_party(row), total: format('%.2f', row['total'] / 1_000_000.0),
+          nombre: other_party(row), total: format('%.2f', row['total'] / 1_000_000.0),
           moneda: row['currency'] }
+      end
+
+      # { year => count } of the other years that have results for the search of the list.
+      # ponytail: one query for each year, and only for a search. Count in SQL if it shows.
+      def other_years(years)
+        return {} unless list_filters[:query]
+
+        years.to_h { |year| [year, Cfdis.list(Ledger.current.id, year, **list_filters).size] }.reject { |_, n| n.zero? }
       end
 
       # The row of the document of the URL, which must be one of the current ledger. Nothing

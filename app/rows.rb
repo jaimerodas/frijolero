@@ -26,13 +26,19 @@ module Frijolero
 
       def fixme?(accounts) = accounts.include?(BeancountDetailer::FIXME)
 
+      # Who a tax document is from, for the person: its client when they issued it, else its issuer.
+      def other_party(row)
+        side = row['direction'] == 'emitido' ? 'receiver' : 'issuer'
+        row["#{side}_name"] || row["#{side}_rfc"]
+      end
+
       # The tax documents that a transaction names in its `cfdi:` line (CfdiLinks), each as a
       # link with the name of its other party. A UUID that the ledger has no document for is
       # text. HTML, or nil for a transaction that names none.
       def invoice_links(cfdi)
         links = CfdiLinks.uuids(cfdi).map do |uuid|
           row = Cfdis.find(Ledger.current.id, uuid)
-          row ? %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(Cfdis.other_party(row))}</a>) : h(uuid)
+          row ? %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(other_party(row))}</a>) : h(uuid)
         end
         "Factura: #{links.join(', ')}" unless links.empty?
       end
