@@ -143,6 +143,8 @@ class FacturasTest < Minitest::Test
     get '/facturas', {}, in_ledger
 
     assert_includes main, '<option value="2025" selected>2025</option><option value="2024">2024</option>'
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas?period=2024" aria-label="Anterior">)
+    assert_includes main, '<span aria-hidden="true">&rsaquo;</span>', 'no year after the latest'
 
     get '/facturas', { period: '2024' }, in_ledger
 
@@ -178,6 +180,7 @@ class FacturasTest < Minitest::Test
     assert_includes main, '<h2>1 documento</h2>'
     assert_includes main, 'BANCO DE EJEMPLO'
     refute_includes main, 'FON010101AB7'
+    refute_includes main, 'aria-label="Anterior"', 'the ledger has one year'
     assert_includes main, '<option value="R" selected>Retenciones</option>'
     %w[direccion tipo q].each { |name| assert_includes main[/<form[^>]*class="period".*?<select/m], %(name="#{name}") }
 

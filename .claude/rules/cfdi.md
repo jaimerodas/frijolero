@@ -63,7 +63,7 @@ The path of a document:
 
 - `/facturas` is one tax year, in four tables: salary by employer, retenciones by issuer and type, issued invoices by client, and personal deductions (UsoCFDI D01 to D10) by use. `Cfdis.year` adds them up in Ruby from the valid rows of the year. Each row links to its documents in the list. A table with no rows does not show, with its heading: a person with a salary and no clients sees no table of clients. A year where the four are empty (plain purchases) has one line that links to the list.
 - Every foreign client has the RFC `XEXX010101000`, so the issued invoices group those by name, without its case and punctuation. A credit note (E) takes away, and a payment receipt (P) adds nothing.
-- The year menu offers the years that have a document, and `reports.js` submits it.
+- The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar.
 - `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value.
 - `/facturas/<uuid>/xml` redirects to the file in the bucket, for a UUID that has a row in the current ledger. On disk, the `/pdfs/*` route serves it with the type of its extension.
 - The names of the catalogs (`RETENTION_TYPES`, `DEDUCTIONS`) come from the SAT's c_CveRetenc and c_UsoCFDI.
