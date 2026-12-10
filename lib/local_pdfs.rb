@@ -18,6 +18,9 @@ module Frijolero
       FileUtils.cp(path, dest)
     end
 
+    # As S3, a missing file raises S3::Error.
+    def get(key) = File.binread(path(key) || raise(S3::Error, "No hay #{key}"))
+
     def list(prefix)
       Dir.glob(File.join(@dir, prefix, '*.pdf')).map do |file|
         stat = File.stat(file)

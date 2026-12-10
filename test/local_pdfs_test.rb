@@ -24,6 +24,14 @@ class LocalPdfsTest < Minitest::Test
     assert_path_exists @pdf
   end
 
+  def test_get_reads_the_file_and_raises_as_s3_when_it_is_missing
+    @store.put(KEY, @pdf)
+
+    assert_equal 'pdf', @store.get(KEY)
+    assert_raises(Frijolero::S3::Error) { @store.get('frijolero/no.pdf') }
+    assert_raises(Frijolero::S3::Error) { @store.get('../in.pdf') }
+  end
+
   def test_list_gives_the_entries_under_a_prefix_in_s3_shape
     @store.put(KEY, @pdf)
     @store.put('frijolero/accounts/AMEX/AMEX 2608.pdf', @pdf)

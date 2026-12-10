@@ -28,7 +28,7 @@ class FacturasTest < Minitest::Test
   def in_ledger = { 'SCRIPT_NAME' => LEDGER_ROOT }
   def xml(name) = File.binread(fixture_path("cfdi/#{name}.xml"))
   def store(*names) = names.each { |name| Frijolero::Cfdis.store(xml(name), pdfs: @pdfs) }
-  def main = last_response.body[%r{<main>.*</main>}m]
+  def main = last_response.body[%r{<main\b.*</main>}m]
   def cell(label, text) = %(<td class="amount" data-label="#{label}">#{text}</td>)
 
   # `count` constancias of rent, each of another issuer: FON010110AB7, FON010111AB7, ...
@@ -251,8 +251,8 @@ class FacturasTest < Minitest::Test
     assert_equal 200, last_response.status
     assert_ledger_links(last_response.body)
     assert_includes main, '<h2>7 documentos</h2>'
-    assert_includes main, 'TIENDA DE EJEMPLO &amp; HIJOS<span class="note">TIE010101AB2</span>'
-    assert_includes main, 'Acme, Inc.<span class="note">XEXX010101000 · emitida</span>'
+    assert_includes main, 'TIENDA DE EJEMPLO &amp; HIJOS</a><span class="note">TIE010101AB2</span>'
+    assert_includes main, 'Acme, Inc.</a><span class="note">XEXX010101000 · emitida</span>'
     assert_includes main, '<td class="amount" data-label="Total">1,000.00 USD</td>'
     assert_includes main, '<td data-label="Tipo">Ingreso · D01</td>'
     assert_includes main, '<td data-label="Tipo">Arrendamiento</td>'
@@ -316,6 +316,74 @@ class FacturasTest < Minitest::Test
 
       assert_equal 404, last_response.status, uuid
     end
+  end
+
+  def test_a_document_has_its_page_from_its_xml
+    store('ingreso')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_ledger_links(last_response.body)
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">‹ Lista de 2025</a>)
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001/xml">XML</a>)
+    assert_includes main, '<h1>Ingreso</h1>'
+    assert_includes main, 'Folio A 17 · Recibida el 2025-03-10'
+    assert_includes main, '<p>TIENDA DE EJEMPLO &amp; HIJOS</p>'
+    assert_includes main, '<div><dt>Forma de pago</dt><dd>Tarjeta de crédito</dd></div>'
+    assert_includes main, '<tr><th scope="row">Jabón de manos, 500 ml' \
+                          '<span class="note">53131600 · 1_B000000001_1</span>' \
+                          "</th>#{cell('Cantidad', 2)}#{cell('Unidad', 'H87')}#{cell('Precio unitario', '250.00')}" \
+                          "#{cell('Descuento', '100.00')}#{cell('Importe', '500.00')}</tr>"
+    assert_includes main, '<div><dt>IVA 16%</dt><dd>144.00</dd></div><div><dt>Total</dt><dd>1,044.00</dd></div>'
+  end
+
+  def test_the_list_links_each_document_to_its_page
+    store('ingreso')
+
+    get '/facturas/lista', {}, in_ledger
+
+    page = "#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001"
+    assert_includes main, %(<a href="#{page}">TIENDA DE EJEMPLO &amp; HIJOS</a>)
+  end
+
+  # The invoice that a payment pays is a link when the ledger has it, and text when not.
+  def test_a_payment_links_the_invoices_of_the_ledger
+    store('ingreso', 'pago')
+
+    get '/facturas/AAAAAAAA-0000-4000-8000-000000000005', {}, in_ledger
+
+    paid = 'aaaaaaaa-0000-4000-8000-000000000001'
+    link = %(<a href="#{LEDGER_ROOT}/facturas/#{paid}">#{paid}</a>)
+    assert_includes main, %(<th scope="row">#{link}<span class="note">A 17</span></th>)
+    assert_includes main, '<th scope="row">bbbbbbbb-0000-4000-8000-000000000099<span class="note"></span></th>'
+    refute_includes main, 'Conceptos'
+  end
+
+  def test_the_page_of_an_unknown_or_malformed_uuid_is_a_404
+    store('ingreso')
+    other = Frijolero::Ledger.create(owner_id: 1, name: 'Otro')
+    Frijolero::Ledger.update(other.id, rfc: RFC)
+    Frijolero::Ledger.with(Frijolero::Ledger.find(other.id)) { store('nomina') }
+
+    ['aaaaaaaa-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000099', '..%2F..%2Fx'].each do |uuid|
+      get "/facturas/#{uuid}", {}, in_ledger
+
+      assert_equal 404, last_response.status, uuid
+    end
+  end
+
+  # The bucket failed or lost the file: the page says so and keeps what the row has.
+  def test_a_document_whose_xml_is_gone_says_so
+    store('ingreso')
+    File.delete(@pdfs.path('frijolero/cfdi/aaaaaaaa-0000-4000-8000-000000000001.xml'))
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    assert_equal 502, last_response.status
+    assert_includes main, 'No se pudo leer el XML de este documento'
+    assert_includes main, '<h1>Ingreso</h1>'
+    assert_includes main, '<dd>TIENDA DE EJEMPLO &amp; HIJOS</dd>'
   end
 
   def test_the_header_has_the_section

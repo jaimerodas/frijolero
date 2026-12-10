@@ -134,7 +134,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
-| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `bin/cfdi-fetch` and `bin/cfdi-push` |
+| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `bin/cfdi-fetch` and `bin/cfdi-push` |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
 | `operations.md` | Environment variables, Operations: deploy, secrets, memory, image, backups, bucket rules |
@@ -144,7 +144,7 @@ The trust boundaries. Read the file before you change one:
 - `LedgerScope`: a ledger page answers only its owner (Request side, in this file).
 - `App#api_scope`: a token opens only the `/api/` routes of its scope (`signin.md`).
 - `LedgerTools`: a query, an account and a date from a model go to rledger (`mcp.md`).
-- `CfdiDocument`: an XML from a person goes to a parser, and its UUID becomes a key of the bucket (`cfdi.md`).
+- `CfdiDocument`: an XML from a person goes to a parser, at the intake and again when its page opens, and its UUID becomes a key of the bucket (`cfdi.md`).
 - `Config::ACCOUNT_KEY`: an account key becomes a directory (`recientes-cuentas.md`).
 - `LedgerEdit`: the `file` and the `line` of a save stay inside the ledger (`editors.md`).
 - `LedgerAccounts.openable?`: a name from a form goes into an `open` line (`editors.md`).

@@ -1,14 +1,17 @@
 ---
 paths:
   - "app/facturas.rb"
-  - "app/views/facturas*.erb"
+  - "app/views/factura*.erb"
   - "app/views/_facturas_head.erb"
   - "lib/cfdi_document.rb"
+  - "lib/cfdi_detail.rb"
+  - "lib/cfdi_catalogs.rb"
   - "lib/cfdis.rb"
   - "db/7_cfdi.sql"
   - "bin/cfdi-fetch"
   - "bin/cfdi-push"
   - "test/cfdi_document_test.rb"
+  - "test/cfdi_detail_test.rb"
   - "test/cfdis_test.rb"
   - "test/app/facturas_test.rb"
   - "test/fixtures/cfdi/*"
@@ -74,6 +77,13 @@ The path of a document:
 - Every foreign client has the RFC `XEXX010101000`, so the issued invoices group those by name, without its case and punctuation. A credit note (E) takes away, and a payment receipt (P) adds nothing.
 - The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar.
 - `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value.
+- `/facturas/<uuid>` is one document in full, and each row of the list links to it. `CfdiDetail.read` makes it from the XML, which the page reads from the bucket each time it opens (`get` of `S3` and `LocalPdfs`). The rows keep only what the sums need, so the folio, the prices of the concepts, the pay period and the invoices that a payment pays are only in the XML. More columns would need a migration and a second read of every file for each new field.
+  - The `document` helper is the gate of this page and of the XML route: the UUID must have the shape of one and a row in the current ledger, before anything reads the bucket. The XML then passes `CfdiDocument.root`, the same checks as at the intake, before REXML.
+  - `CfdiDetail` gives values and no HTML: a String, an Integer (money), `{ uuid: }` or `[value, note]`. `detail_value` writes each one, and links a UUID only when the ledger has that document.
+  - A payroll receipt, a payment receipt and a retención have their own sections. Any other complement (a charity's permit, dividends, an airline's charges) is the list of its attributes, with a Spanish label when `CfdiCatalogs::LABELS` has one and the name of the XML when not. There a value with two to six decimals shows as money.
+  - `CfdiCatalogs` names the codes of the SAT's catalogs (payment form, use, régimen). A code that it lacks shows as it is. The "Tipo de pago" of a retención shows its code: its catalog was not found to check the names.
+  - When the bucket or the file fails, the answer is a 502 with the same page, which says so and keeps what the row has.
+  - The page does not show the seals, the certificate numbers or the QR code, so it is not the SAT's printed representation. `@media print` hides the top bar and the row of links, so the browser's print gives the document alone.
 - `/facturas/<uuid>/xml` redirects to the file in the bucket, for a UUID that has a row in the current ledger. On disk, the `/pdfs/*` route serves it with the type of its extension.
 - The names of the catalogs (`RETENTION_TYPES`, `DEDUCTIONS`) come from the SAT's c_CveRetenc and c_UsoCFDI.
 - The tables have the class `parties` (see `ui-design.md`).

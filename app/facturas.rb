@@ -20,13 +20,7 @@ module Frijolero
       '27' => 'Sector financiero', '28' => 'Contribuyentes del RIF'
     }.freeze
     # c_UsoCFDI, D01 to D10: the personal deductions.
-    DEDUCTIONS = {
-      'D01' => 'Honorarios médicos, dentales y hospitalarios', 'D02' => 'Gastos médicos por incapacidad o discapacidad',
-      'D03' => 'Gastos funerales', 'D04' => 'Donativos', 'D05' => 'Intereses reales de créditos hipotecarios',
-      'D06' => 'Aportaciones voluntarias al SAR', 'D07' => 'Primas de seguros de gastos médicos',
-      'D08' => 'Transporte escolar obligatorio', 'D09' => 'Depósitos para el ahorro y planes de pensiones',
-      'D10' => 'Colegiaturas'
-    }.freeze
+    DEDUCTIONS = CfdiCatalogs::USES.select { |code, _| Cfdis::DEDUCTION.match?(code) }.freeze
 
     get '/facturas' do
       years = Cfdis.years(Ledger.current.id)
@@ -42,12 +36,20 @@ module Frijolero
                                      rows: year ? Cfdis.list(Ledger.current.id, year, **list_filters) : [] }
     end
 
+    # One document in full, read from its XML in the bucket (CfdiDetail). When the bucket or
+    # the file fails, the page says so and keeps what the row has.
+    get '/facturas/:uuid' do
+      row = document
+      detail = CfdiDetail.read(self.class.s3.get(Config.cfdi_key(row['uuid'])))
+      erb :factura, locals: { row: row, detail: detail }
+    rescue S3::Error, CfdiDocument::Invalid
+      status 502
+      erb :factura, locals: { row: row, detail: nil }
+    end
+
     # The XML as the SAT gave it: a signed URL of the bucket, or the app's own /pdfs route.
     get '/facturas/:uuid/xml' do
-      uuid = params[:uuid].to_s
-      halt 404, 'No hay esa factura' unless uuid.match?(CfdiDocument::UUID) && Cfdis.find(Ledger.current.id, uuid)
-
-      redirect self.class.s3.presigned_url(Config.cfdi_key(uuid)), 302
+      redirect self.class.s3.presigned_url(Config.cfdi_key(document['uuid'])), 302
     end
 
     # One XML in the body: a CFDI or a CFDI de retenciones of the RFC of the token's ledger
@@ -68,6 +70,32 @@ module Frijolero
     end
 
     helpers do
+      # The row of the document of the URL, which must be one of the current ledger. Nothing
+      # reads the bucket before this.
+      def document
+        uuid = params[:uuid].to_s.downcase
+        (uuid.match?(CfdiDocument::UUID) && Cfdis.find(Ledger.current.id, uuid)) || halt(404, 'No hay esa factura')
+      end
+    end
+
+    helpers do
+      # A value of CfdiDetail as HTML: money, a link to another document of the ledger, a
+      # value with a note under it, or text.
+      def detail_value(value)
+        case value
+        when Integer then pesos(value)
+        when Array then "#{detail_value(value.first)}<span class=\"note\">#{h(value.last)}</span>"
+        when Hash then document_link(value[:uuid].to_s.downcase)
+        else h(value)
+        end
+      end
+
+      def document_link(uuid)
+        return h(uuid) unless uuid.match?(CfdiDocument::UUID) && Cfdis.find(Ledger.current.id, uuid)
+
+        %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(uuid)}</a>)
+      end
+
       # The year of the page: the one in the URL when the ledger has documents of it, else the latest.
       def tax_year(years) = years.include?(params[:period].to_i) ? params[:period].to_i : years.first
 

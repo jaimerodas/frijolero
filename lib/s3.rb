@@ -122,6 +122,14 @@ module Frijolero
       transport.put(URI("https://#{host}#{uri_path}"), body, headers)
     end
 
+    # The bytes of the object under `key`, header-signed. A missing object raises Error.
+    def get(key)
+      host, uri_path = host_and_path(key)
+      headers = { 'host' => host, 'x-amz-content-sha256' => hex(''), 'x-amz-date' => amz_date }
+      headers['authorization'] = authorization('GET', uri_path, '', headers)
+      transport.get(URI("https://#{host}#{uri_path}"), headers)
+    end
+
     # List objects whose key starts with `prefix`, header-signed.
     # ponytail: first page only (1000 keys); add ContinuationToken if an account ever passes that
     def list(prefix)

@@ -66,14 +66,20 @@ module Frijolero
     extend Xml
 
     def self.parse(xml)
-      root = root_of(xml)
-      raise Invalid, 'No es un CFDI ni un CFDI de retenciones' unless root.name == ROOTS[root.namespace]
-
+      root = root(xml)
       fields, lines = (root.name == 'Comprobante' ? Invoice : Retention).read(root)
       new(fields: fields.merge(uuid: uuid_of(root)),
           lines: lines.each_with_index.map { |line, position| line.merge(position: position) })
     rescue ArgumentError, TypeError # BigDecimal, Integer or Date on a value that is not one
       raise Invalid, 'El documento tiene un importe o una fecha que no se puede leer'
+    end
+
+    # The root of a document that the app takes, after the checks that come before the parser.
+    def self.root(xml)
+      root = root_of(xml)
+      raise Invalid, 'No es un CFDI ni un CFDI de retenciones' unless root.name == ROOTS[root.namespace]
+
+      root
     end
 
     def self.root_of(xml)

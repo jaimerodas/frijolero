@@ -1,0 +1,62 @@
+<%
+  # One document, from its XML (`detail`, a CfdiDetail). Without it, when the bucket or the
+  # file failed, the page has what the row keeps.
+  issued = row['direction'] == 'emitido'
+  title = document_type(row)
+  folio = detail && detail.folio[/.+/]
+  facts = lambda do |pairs, kind = nil|
+    next '' if pairs.empty?
+
+    %(<dl class="facts#{" #{kind}" if kind}">#{pairs.map { |label, value| "<div><dt>#{h(label)}</dt><dd>#{detail_value(value)}</dd></div>" }.join}</dl>)
+  end
+  table = lambda do |heads, rows|
+    next '' if rows.empty?
+
+    head = heads.each_with_index.map { |heading, i| %(<th#{' class="amount"' if i.positive?}>#{h(heading)}</th>) }
+    body = rows.map do |first, *rest|
+      cells = rest.each_with_index.map { |value, i| %(<td class="amount" data-label="#{h(heads[i + 1])}">#{detail_value(value)}</td>) }
+      %(<tr><th scope="row">#{detail_value(first)}</th>#{cells.join}</tr>)
+    end
+    %(<div class="table-wrap"><table class="parties"><thead><tr>#{head.join}</tr></thead><tbody>#{body.join}</tbody></table></div>)
+  end
+%>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <%= head("#{title} · Facturas") %>
+</head>
+<body>
+  <%= topbar %>
+  <main class="document">
+    <div class="account-nav"><a href="<%= h(list_path(row['year'])) %>">‹ Lista de <%= row['year'] %></a><nav class="tabs" aria-label="Archivo"><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>">XML</a></nav></div>
+    <header class="page-head">
+      <hgroup>
+        <h1><%= h(title) %></h1>
+        <p class="note"><% if folio %>Folio <%= h(folio) %> · <% end %><%= issued ? 'Emitida' : 'Recibida' %> el <%= h(row['issued_at'][0, 10]) %><% if row['status'] == 'cancelado' %> · cancelada<% end %></p>
+      </hgroup>
+      <% unless row['currency'] == 'XXX' %><data value="<%= row['total'] %>"><%= pesos(row['total']) %> <%= h(row['currency']) %></data><% end %>
+    </header>
+    <% if detail %>
+      <div class="pair">
+        <% detail.parties.each do |party| %>
+          <section>
+            <h2><%= party[:title] %></h2>
+            <p><%= h(party[:name] || party[:facts]['RFC']) %></p>
+            <%= facts.(party[:facts]) %>
+          </section>
+        <% end %>
+      </div>
+      <%= facts.(detail.facts, 'wide') %>
+      <% detail.sections.each do |section| %>
+        <h2><%= h(section[:title]) %></h2>
+        <%= facts.(section[:facts], 'wide') %>
+        <%= table.(section[:heads], section[:rows]) %>
+      <% end %>
+      <%= facts.(detail.totals, 'sums') %>
+    <% else %>
+      <p>No se pudo leer el XML de este documento. Intenta de nuevo en un momento.</p>
+      <%= facts.({ 'Emisor' => row['issuer_name'] || row['issuer_rfc'], 'Receptor' => row['receiver_name'] || row['receiver_rfc'], 'Folio fiscal' => row['uuid'] }) %>
+    <% end %>
+  </main>
+</body>
+</html>

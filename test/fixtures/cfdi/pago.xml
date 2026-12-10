@@ -7,7 +7,13 @@
     <cfdi:Concepto ClaveProdServ="84111506" Cantidad="1" ClaveUnidad="ACT" Descripcion="Pago" ValorUnitario="0" Importe="0" ObjetoImp="01"/>
   </cfdi:Conceptos>
   <cfdi:Complemento>
-    <pago20:Pagos Version="2.0"><pago20:Totales MontoTotalPagos="499.00"/></pago20:Pagos>
+    <pago20:Pagos Version="2.0">
+      <pago20:Totales MontoTotalPagos="499.00"/>
+      <pago20:Pago FechaPago="2025-05-02T12:00:00" FormaDePagoP="03" MonedaP="MXN" TipoCambioP="1" Monto="499.00">
+        <pago20:DoctoRelacionado IdDocumento="AAAAAAAA-0000-4000-8000-000000000001" Serie="A" Folio="17" MonedaDR="MXN" EquivalenciaDR="1" NumParcialidad="1" ImpSaldoAnt="1044.00" ImpPagado="499.00" ImpSaldoInsoluto="545.00" ObjetoImpDR="01"/>
+        <pago20:DoctoRelacionado IdDocumento="BBBBBBBB-0000-4000-8000-000000000099" MonedaDR="MXN" EquivalenciaDR="1" NumParcialidad="2" ImpSaldoAnt="10.00" ImpPagado="0.00" ImpSaldoInsoluto="10.00" ObjetoImpDR="01"/>
+      </pago20:Pago>
+    </pago20:Pagos>
     <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" FechaTimbrado="2025-03-10T10:00:00" RfcProvCertif="AAA010101AAA" NoCertificadoSAT="00001000000000000000" SelloCFD="x" SelloSAT="x" UUID="AAAAAAAA-0000-4000-8000-000000000005"/>
   </cfdi:Complemento>
 </cfdi:Comprobante>

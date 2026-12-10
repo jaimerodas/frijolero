@@ -102,7 +102,11 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los suben a la app (ver
   las cifras. Cada tabla aparece solo si ese año tiene documentos de ese
   tipo, y una tabla larga muestra sus 10 renglones mayores y suma el resto en
   "Otros", que abre todos. La página no calcula el impuesto.
-- Lista: los documentos del año, con filtros y el XML de cada uno.
+- Lista: los documentos del año, con filtros y el XML de cada uno. Cada
+  documento abre su página, con todo lo que dice: las partes, los conceptos
+  con sus precios, los impuestos y, según el tipo, el recibo de nómina, los
+  pagos con las facturas que cubren o la constancia de retenciones. Al
+  imprimirla sale solo el documento.
 
 ## Documentación
 

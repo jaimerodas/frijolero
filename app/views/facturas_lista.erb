@@ -42,7 +42,7 @@
                 <% issued = row['direction'] == 'emitido' %>
                 <% side = issued ? 'receiver' : 'issuer' %>
                 <tr>
-                  <th scope="row"><%= h(row["#{side}_name"] || row["#{side}_rfc"]) %><span class="note"><%= h(row["#{side}_rfc"]) %><% if issued %> · emitida<% end %><% if row['status'] == 'cancelado' %> · cancelada<% end %></span></th>
+                  <th scope="row"><a href="<%= ledger_path("/facturas/#{row['uuid']}") %>"><%= h(row["#{side}_name"] || row["#{side}_rfc"]) %></a><span class="note"><%= h(row["#{side}_rfc"]) %><% if issued %> · emitida<% end %><% if row['status'] == 'cancelado' %> · cancelada<% end %></span></th>
                   <td class="date" data-label="Fecha"><%= h(row['issued_at'][0, 10]) %></td>
                   <td data-label="Tipo"><%= h(document_type(row)) %><% if row['use'].to_s.match?(Frijolero::Cfdis::DEDUCTION) %> · <%= h(row['use']) %><% end %></td>
                   <td class="amount" data-label="Total"><%= pesos(row['total']) %><% unless %w[MXN XXX].include?(row['currency']) %> <%= h(row['currency']) %><% end %></td>

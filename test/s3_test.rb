@@ -218,6 +218,16 @@ class S3Test < Minitest::Test
                     'SignedHeaders=host;x-amz-content-sha256;x-amz-date'
   end
 
+  def test_get_gives_the_bytes_of_the_object_with_a_signed_request
+    client = s3
+    client.transport = transport = FakeTransport.new
+    transport.get_response = '<xml/>'
+
+    assert_equal '<xml/>', client.get('frijolero/cfdi/a b.xml')
+    assert_equal 'https://my-bucket.s3.us-west-004.backblazeb2.com/frijolero/cfdi/a%20b.xml', transport.uri.to_s
+    assert_includes transport.headers['authorization'], 'SignedHeaders=host;x-amz-content-sha256;x-amz-date'
+  end
+
   def test_list_parses_keys_sizes_and_last_modified_from_the_xml
     body = <<~XML
       <ListBucketResult>
