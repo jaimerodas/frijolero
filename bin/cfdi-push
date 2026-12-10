@@ -16,6 +16,7 @@ USAGE = 'uso: FRIJOLERO_TOKEN=<token> bin/cfdi-push <URL de Frijolero> <zip o ca
 token = ENV.fetch('FRIJOLERO_TOKEN') { abort USAGE }
 abort USAGE if ARGV.size < 2
 uri = URI.join(ARGV.first, '/api/cfdi')
+headers = { 'Authorization' => "Bearer #{token}", 'Content-Type' => 'application/xml' }
 
 Dir.mktmpdir do |tmp|
   files = ARGV.drop(1).each_with_index.flat_map do |source, index|
@@ -31,9 +32,10 @@ Dir.mktmpdir do |tmp|
   counts = Hash.new(0)
   summary = -> { "#{counts[:nuevas]} nuevas, #{counts[:repetidas]} que ya estaban, #{counts[:rechazadas]} rechazadas" }
   Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https') do |http|
-    files.sort.each do |file|
-      response = http.post(uri.path, File.binread(file), 'Authorization' => "Bearer #{token}",
-                                                         'Content-Type' => 'application/xml')
+    files.sort.each_with_index do |file, sent|
+      # A first upload takes minutes, because the app puts each XML in the bucket.
+      warn "#{sent} de #{files.size}…" if (sent % 100).zero?
+      response = http.post(uri.path, File.binread(file), headers)
       case response.code
       when '201' then counts[:nuevas] += 1
       when '200' then counts[:repetidas] += 1

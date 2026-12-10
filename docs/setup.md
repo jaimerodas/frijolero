@@ -350,7 +350,8 @@ FRIJOLERO_TOKEN=<token> bin/cfdi-push https://<tu host> ~/cfdi/*.zip
 ```
 
 `bin/cfdi-push` corre con el Ruby del sistema y acepta zips y carpetas con
-`.xml`. Al final dice cuántos documentos son nuevos, cuántos ya estaban y
+`.xml`. La primera vez tarda varios minutos, y dice por cuál va cada 100
+documentos. Al final dice cuántos documentos son nuevos, cuántos ya estaban y
 cuántos rechazó la app, con la razón de cada uno. Un documento que ya está no
 cambia nada, así que puedes subir la misma carpeta otra vez.
 
