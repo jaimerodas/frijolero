@@ -1,0 +1,22 @@
+<% path = request.path_info # `keep` are the filters of the list, which the year menu carries to the other year %>
+<div class="title">
+  <nav aria-label="Facturas">
+    <% { '/facturas' => 'Año fiscal', '/facturas/lista' => 'Lista' }.each do |href, label| %>
+      <% if path == href %><h1><%= label %></h1><% else %><a href="<%= h(ledger_path(href)) %><%= "?period=#{year}" if year %>"><%= label %></a><% end %>
+    <% end %>
+  </nav>
+</div>
+<% if year %>
+  <div class="toolbar">
+    <form method="get" action="<%= h(ledger_path(path)) %>" class="period">
+      <% keep.each do |key, value| %><input type="hidden" name="<%= h(key) %>" value="<%= h(value) %>"><% end %>
+      <select name="period" aria-label="Año fiscal">
+        <% years.each do |option| %><option value="<%= option %>"<% if option == year %> selected<% end %>><%= option %></option><% end %>
+      </select>
+    </form>
+  </div>
+<% elsif !Frijolero::Ledger.current.rfc %>
+  <p>Este ledger todavía no dice de quién son sus facturas. Pon el RFC en la <a href="<%= ledger_path('/ledger') %>">configuración</a>.</p>
+<% else %>
+  <p>Este ledger no tiene facturas. Crea un <a href="<%= ledger_path('/tokens') %>">token</a> para subir facturas y manda los XML de tus CFDI con <code>bin/cfdi-push</code>.</p>
+<% end %>

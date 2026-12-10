@@ -46,6 +46,21 @@ class LedgerTest < Minitest::Test
     assert_equal 'main.beancount', row('test')['main_file']
   end
 
+  def test_update_takes_an_rfc_of_a_person_or_a_company_and_nothing_else
+    %w[PEPJ800101AB1 TIE010101AB2 ÑA&800101AB1].each do |rfc|
+      Frijolero::Ledger.update('test', rfc: rfc)
+
+      assert_equal rfc, Frijolero::Ledger.find('test').rfc
+    end
+    ['pepj800101ab1', 'PEPJ800101', 'PEPJ800101AB1 ', "PEPJ800101AB1\nX"].each do |rfc|
+      assert_raises(ArgumentError, rfc) { Frijolero::Ledger.update('test', rfc: rfc) }
+    end
+
+    Frijolero::Ledger.update('test', rfc: nil)
+
+    assert_nil Frijolero::Ledger.find('test').rfc
+  end
+
   # The ids sort the other way, so only created_at gives this order.
   def test_owned_by_lists_the_ledgers_of_one_owner_oldest_first
     other = Frijolero::DB.insert("INSERT INTO users (email, created_at) VALUES ('b@example.com', ?)", '2020-01-01')

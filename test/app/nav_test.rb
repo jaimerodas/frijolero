@@ -117,11 +117,11 @@ class NavTest < Minitest::Test
     refute_includes last_response.body, '<table'
   end
 
-  def test_topbar_has_two_sections
+  def test_topbar_has_three_sections
     get '/'
 
     nav = last_response.body[%r{<nav aria-label="Secciones">.*?</nav>}m]
-    assert_equal ['Estados de cuenta', 'Reportes'], nav.scan(%r{>([^<]+)</a>}).flatten
+    assert_equal ['Estados de cuenta', 'Reportes', 'Facturas'], nav.scan(%r{>([^<]+)</a>}).flatten
   end
 
   # The menu: a generic name, because the wordmark already names the ledger and a name can

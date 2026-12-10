@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: an invoice that the person issued to a foreign client, in dollars. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Fecha="2025-04-01T12:00:00" FormaPago="03" MetodoPago="PUE" Moneda="USD" TipoCambio="20.50" SubTotal="1000.00" Total="1000.00" TipoDeComprobante="I" Exportacion="01" LugarExpedicion="01000" NoCertificado="00001000000000000003" Certificado="x" Sello="x">
+  <cfdi:Emisor Rfc="PEPJ800101AB1" Nombre="JUAN PEREZ PEREZ" RegimenFiscal="612"/>
+  <cfdi:Receptor Rfc="XEXX010101000" Nombre="Acme, Inc." DomicilioFiscalReceptor="01000" RegimenFiscalReceptor="616" UsoCFDI="S01"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="81111500" Cantidad="1" ClaveUnidad="E48" Descripcion="Servicios de ingeniería de software" ValorUnitario="1000.00" Importe="1000.00" ObjetoImp="02"/>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosTrasladados="0.00"/>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" FechaTimbrado="2025-03-10T10:00:00" RfcProvCertif="AAA010101AAA" NoCertificadoSAT="00001000000000000000" SelloCFD="x" SelloSAT="x" UUID="AAAAAAAA-0000-4000-8000-000000000003"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

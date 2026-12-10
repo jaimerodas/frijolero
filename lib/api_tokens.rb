@@ -6,13 +6,14 @@ require 'time'
 
 module Frijolero
   # The bearer tokens of /api/. A token names its ledger and has one scope: `upload` sends
-  # PDFs to the Bandeja of that ledger (the iOS Shortcut), and `read` reads the ledger at
-  # /api/mcp (Claude). As with Signin, a token is 32 random bytes and the database keeps
-  # only their SHA-256, so a copy of the database opens nothing. The rows come back as
+  # PDFs to the Bandeja of that ledger (the iOS Shortcut), `read` reads the ledger at
+  # /api/mcp (Claude), and `cfdi` sends tax documents to /api/cfdi (bin/cfdi-push). As with
+  # Signin, a token is 32 random bytes and the database keeps only their SHA-256, so a copy
+  # of the database opens nothing. The rows come back as
   # hashes: token_sha256 (the id for revoking), name, scope and last_used_at.
   module ApiTokens
     # Each scope and its name on /tokens.
-    SCOPES = { 'upload' => 'Subir estados de cuenta', 'read' => 'Leer el ledger' }.freeze
+    SCOPES = { 'upload' => 'Subir estados de cuenta', 'read' => 'Leer el ledger', 'cfdi' => 'Subir facturas' }.freeze
 
     class << self
       # The raw token. The caller shows it once; nothing keeps it.

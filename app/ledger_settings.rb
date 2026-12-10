@@ -24,6 +24,21 @@ module Frijolero
       save_ledger(main_file: main)
     end
 
+    # Whose tax documents the ledger takes (Cfdis). Each document keeps the side that the RFC
+    # had in it, so the RFC stays once the ledger has documents.
+    post '/ledger/rfc' do
+      rfc = params[:rfc].to_s.strip.upcase
+      unless Cfdis.years(Ledger.current.id).empty?
+        halt 422, ledger_settings_page(error: 'Este ledger ya tiene facturas de su RFC: no se puede cambiar.')
+      end
+
+      Ledger.update(Ledger.current.id, rfc: (rfc unless rfc.empty?))
+      redirect '/ledger', 303
+    rescue ArgumentError
+      status 422
+      ledger_settings_page(error: "#{rfc} no es un RFC.")
+    end
+
     # The first step of a remote: the key, which the page then shows with the URL form.
     post '/ledger/key' do
       Ledger.lock do

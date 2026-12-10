@@ -15,6 +15,8 @@ The flow:
 
 Claude can also read a ledger, through the MCP server at `/api/mcp`.
 
+A ledger also keeps the person's tax documents (CFDI), which two scripts bring from the SAT. Facturas shows them by tax year. They do not touch the ledger repo.
+
 The ledger is a separate git repo. The PDFs live in an S3-compatible bucket, or on disk when no bucket is set. The user docs are in Spanish: `README.md`, `docs/setup.md`, `docs/ledger.md` and `docs/rules.md`.
 
 ## Commits
@@ -51,7 +53,7 @@ lib/          the pipeline, with no Sinatra; lib/frijolero.rb requires the rest
 prompts/      one directory per prompt type: spec.json, instructions.txt, schema.json
 db/           the SQLite schema, one <n>_*.sql per version
 templates/    ledger/, the seed that bin/new-ledger copies
-bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host
+bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host, cfdi-fetch, cfdi-push
 config/       deploy.yml, puma.rb
 test/         mirrors app/ and lib/; fixtures/ holds sample statements and prompts
 ```
@@ -101,7 +103,7 @@ kamal app exec --reuse 'bundle exec ruby -Ilib -e "require %q(frijolero); Frijol
 
 On the volume (`DATA_DIR`, which is `/data` in production):
 
-- `frijolero.sqlite3`: the users, the ledgers, the sign-in and API tokens, the passkeys, and one usage row per model call. The schema is `db/*.sql`.
+- `frijolero.sqlite3`: the users, the ledgers, the sign-in and API tokens, the passkeys, one usage row per model call, and the tax documents of each ledger. The schema is `db/*.sql`.
 - `ledgers/<id>/repo/`: the clone of each ledger.
 - `ledgers/<id>/jobs.jsonl`: the append-only job log of that ledger.
 - `ledgers/<id>/pending.jsonl`: the held saves of "Varios cambios". The mode is on while the file exists.
@@ -111,7 +113,7 @@ On the volume (`DATA_DIR`, which is `/data` in production):
 
 Before the database, the volume held one ledger: `ledger/`, with `jobs.jsonl`, `incoming/` and `pdfs/` next to it. At boot, `Migration` makes the admin from `ADMIN_EMAIL` when there is no admin. When there is no ledger, it also adopts that old ledger (`LEDGER_DIR`, by default `DATA_DIR/ledger`): one row, and each file moved by a rename. A second boot does nothing.
 
-In the bucket, which other apps share: `<pdf_prefix>/accounts/<Key>/<Key> YYMM.pdf`. The adopted ledger has the prefix `frijolero`, the one that every key had before. A new ledger gets `frijolero/ledgers/<id>`. `Config.pdf_key` is the only formula for that key.
+In the bucket, which other apps share: `<pdf_prefix>/accounts/<Key>/<Key> YYMM.pdf`. The adopted ledger has the prefix `frijolero`, the one that every key had before. A new ledger gets `frijolero/ledgers/<id>`. `Config.pdf_key` is the only formula for that key. The XML of a tax document is at `<pdf_prefix>/cfdi/<uuid>.xml` (`Config.cfdi_key`).
 
 ## The rest of the guidance (`.claude/rules/`)
 
@@ -132,6 +134,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
+| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `bin/cfdi-fetch` and `bin/cfdi-push` |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
 | `operations.md` | Environment variables, Operations: deploy, secrets, memory, image, backups, bucket rules |
@@ -141,6 +144,7 @@ The trust boundaries. Read the file before you change one:
 - `LedgerScope`: a ledger page answers only its owner (Request side, in this file).
 - `App#api_scope`: a token opens only the `/api/` routes of its scope (`signin.md`).
 - `LedgerTools`: a query, an account and a date from a model go to rledger (`mcp.md`).
+- `CfdiDocument`: an XML from a person goes to a parser, and its UUID becomes a key of the bucket (`cfdi.md`).
 - `Config::ACCOUNT_KEY`: an account key becomes a directory (`recientes-cuentas.md`).
 - `LedgerEdit`: the `file` and the `line` of a save stay inside the ledger (`editors.md`).
 - `LedgerAccounts.openable?`: a name from a form goes into an `open` line (`editors.md`).
@@ -186,7 +190,7 @@ If `kamal` or `ssh` fails with `promptError` or "communication with agent failed
 
 ## Tests
 
-- Minitest and rack-test: about 1300 tests in about 30 s. `test/` mirrors `app/` and `lib/`.
+- Minitest and rack-test: about 1400 tests in about 40 s. `test/` mirrors `app/` and `lib/`.
 - New behavior gets a test that fails without the change. A bug fix starts with a test that shows the bug.
 - A change is done when a test or an observed output shows it, with its error path. Say what was not checked.
 - `with_ledger_dir` makes a temporary ledger, in a fresh `DATA_DIR`, the current ledger of the test thread. A setup uses `enter_test_ledger` and `leave_test_ledger`. `with_db_ledger` also writes the owner and the ledger as rows.

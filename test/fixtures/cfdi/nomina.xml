@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: a payroll receipt with two Nomina blocks. It was issued in January 2026 and paid in December 2025. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:nomina12="http://www.sat.gob.mx/nomina12" Version="4.0" Fecha="2026-01-02T08:00:00" MetodoPago="PUE" Moneda="MXN" SubTotal="10500.00" Descuento="2300.00" Total="8200.00" TipoDeComprobante="N" Exportacion="01" LugarExpedicion="01000" NoCertificado="00001000000000000004" Certificado="x" Sello="x">
+  <cfdi:Emisor Rfc="PAT010101AB4" Nombre="PATRON DE EJEMPLO" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="PEPJ800101AB1" Nombre="JUAN PEREZ PEREZ" DomicilioFiscalReceptor="01000" RegimenFiscalReceptor="605" UsoCFDI="CN01"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84111505" Cantidad="1" ClaveUnidad="ACT" Descripcion="Pago de nómina" ValorUnitario="10500.00" Importe="10500.00" Descuento="2300.00" ObjetoImp="01"/>
+  </cfdi:Conceptos>
+  <cfdi:Complemento>
+    <nomina12:Nomina Version="1.2" TipoNomina="O" FechaPago="2025-12-30" FechaInicialPago="2025-12-16" FechaFinalPago="2025-12-31" NumDiasPagados="15" TotalPercepciones="10000.00" TotalDeducciones="2200.00" TotalOtrosPagos="0.00">
+      <nomina12:Percepciones TotalSueldos="10000.00" TotalGravado="9700.00" TotalExento="300.00">
+        <nomina12:Percepcion TipoPercepcion="001" Clave="P1" Concepto="Sueldo" ImporteGravado="9000.00" ImporteExento="0.00"/>
+        <nomina12:Percepcion TipoPercepcion="002" Clave="P2" Concepto="Aguinaldo" ImporteGravado="700.00" ImporteExento="300.00"/>
+      </nomina12:Percepciones>
+      <nomina12:Deducciones TotalOtrasDeducciones="400.00" TotalImpuestosRetenidos="1800.00">
+        <nomina12:Deduccion TipoDeduccion="001" Clave="D1" Concepto="IMSS" Importe="250.00"/>
+        <nomina12:Deduccion TipoDeduccion="002" Clave="D2" Concepto="ISR" Importe="1800.00"/>
+        <nomina12:Deduccion TipoDeduccion="004" Clave="D3" Concepto="Seguro de salud" Importe="150.00"/>
+      </nomina12:Deducciones>
+      <nomina12:OtrosPagos>
+        <nomina12:OtroPago TipoOtroPago="002" Clave="O1" Concepto="Subsidio" Importe="0.00"><nomina12:SubsidioAlEmpleo SubsidioCausado="0.00"/></nomina12:OtroPago>
+      </nomina12:OtrosPagos>
+    </nomina12:Nomina>
+    <nomina12:Nomina Version="1.2" TipoNomina="E" FechaPago="2025-12-30" FechaInicialPago="2025-12-16" FechaFinalPago="2025-12-31" NumDiasPagados="15" TotalPercepciones="500.00" TotalDeducciones="100.00">
+      <nomina12:Percepciones TotalSueldos="500.00" TotalGravado="500.00" TotalExento="0.00">
+        <nomina12:Percepcion TipoPercepcion="038" Clave="P3" Concepto="Teletrabajo" ImporteGravado="500.00" ImporteExento="0.00"/>
+      </nomina12:Percepciones>
+      <nomina12:Deducciones TotalImpuestosRetenidos="100.00">
+        <nomina12:Deduccion TipoDeduccion="002" Clave="D2" Concepto="ISR" Importe="100.00"/>
+      </nomina12:Deducciones>
+    </nomina12:Nomina>
+    <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" FechaTimbrado="2025-03-10T10:00:00" RfcProvCertif="AAA010101AAA" NoCertificadoSAT="00001000000000000000" SelloCFD="x" SelloSAT="x" UUID="AAAAAAAA-0000-4000-8000-000000000004"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

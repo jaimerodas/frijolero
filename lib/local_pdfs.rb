@@ -4,14 +4,15 @@ require 'fileutils'
 require 'rack/utils'
 
 module Frijolero
-  # Where the PDFs go when no bucket is set: the calls the app makes on S3, over one
-  # directory. `presigned_url` is the app's own /pdfs route.
+  # Where the PDFs and the XML of the tax documents go when no bucket is set: the calls the
+  # app makes on S3, over one directory. `presigned_url` is the app's own /pdfs route.
   class LocalPdfs
     def initialize(dir)
       @dir = dir
     end
 
-    def put(key, path)
+    # S3 also takes a content type. A file on disk has none: /pdfs reads the extension.
+    def put(key, path, **)
       dest = File.join(@dir, key)
       FileUtils.mkdir_p(File.dirname(dest))
       FileUtils.cp(path, dest)

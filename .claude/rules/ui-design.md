@@ -33,3 +33,5 @@ While something runs, the `orbit` helper puts a 3×3 grid in place of ◐: a com
 - Revisar does not follow "Sugiriendo cuentas": the corrida page leads to Revisar when the guesses are in, and the page then opens whole.
 
 Under 40rem, each table becomes a list of blocks. The first cell becomes the heading, and each `td[data-label]` becomes a label and a value. An empty cell disappears. So write a cell that can be empty with no whitespace inside it.
+
+A table of Facturas has the class `parties`: the numbers of a report (`.amount`, `tr.total`) and a first cell that wraps, because a legal name can be long. On a phone it stays the plain list of blocks, not the two columns of `.report`, because it has up to seven numbers a row.

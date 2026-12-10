@@ -1,0 +1,60 @@
+<%
+  # One table of the tax year: `columns` is { key of the row => heading }, and the first
+  # cell of each row is its link to the list. With more than one row, a last row adds them up.
+  table = lambda do |rows, first, columns, &label|
+    cells = ->(row) { columns.map { |key, heading| %(<td class="amount" data-label="#{h(heading)}">#{row[key] ? pesos(row[key]) : ''}</td>) }.join }
+    total = columns.to_h { |key, _| [key, rows.sum { |row| row[key].to_i }] }
+    body = rows.map { |row| %(<tr><th scope="row">#{label.(row)}</th><td class="amount" data-label="Documentos">#{row[:count]}</td>#{cells.(row)}</tr>) }
+    foot = %(<tr class="total"><th scope="row">Total</th><td class="amount" data-label="Documentos">#{rows.sum { |row| row[:count] }}</td>#{cells.(total)}</tr>) if rows.size > 1
+    heads = [first, 'Documentos', *columns.values].each_with_index.map { |heading, i| %(<th#{' class="amount"' if i.positive?}>#{h(heading)}</th>) }
+    %(<div class="table-wrap"><table class="parties"><thead><tr>#{heads.join}</tr></thead><tbody>#{body.join}#{foot}</tbody></table></div>)
+  end
+  party = ->(row, **filters) { %(<a href="#{h(list_path(year, **filters))}">#{h(row[:name])}</a>) }
+%>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <%= head('Facturas') %>
+  <script src="/reports.js" defer></script>
+</head>
+<body>
+  <%= topbar %>
+  <main>
+    <%= erb :_facturas_head, layout: false, locals: { years: years, year: year, keep: {} } %>
+    <% if summary %>
+      <p class="note">Lo que dicen tus documentos vigentes del año, en pesos. Una factura cuenta en el año de su fecha, un recibo de nómina en el de su pago, y una constancia de retenciones en el ejercicio que declara. La página no calcula el impuesto.</p>
+
+      <h2>Sueldos y salarios</h2>
+      <% if summary.payroll.empty? %>
+        <p>No hay recibos de nómina de <%= year %>.</p>
+      <% else %>
+        <%= table.(summary.payroll, 'Patrón', { taxed: 'Gravado', exempt: 'Exento', isr: 'ISR retenido', imss: 'IMSS', other: 'Otras deducciones', net: 'Neto' }) { |row| party.(row, tipo: 'N', q: row[:rfc]) } %>
+      <% end %>
+
+      <h2>Intereses y otras retenciones</h2>
+      <% if summary.retentions.empty? %>
+        <p>No hay constancias de retenciones de <%= year %>.</p>
+      <% else %>
+        <% rows = summary.retentions.map { |row| row.merge(amount: row[:nominal] || row[:amount]) } %>
+        <%= table.(rows, 'Emisor', { amount: 'Monto', real: 'Interés real', loss: 'Pérdida', isr: 'ISR retenido', iva: 'IVA retenido' }) { |row| %(#{party.(row, tipo: 'R', q: row[:rfc])}<span class="note">#{h(Frijolero::App::RETENTION_TYPES.fetch(row[:type], row[:type]))}</span>) } %>
+        <p class="note">En los intereses, el monto es el interés nominal cuando la constancia lo dice, y el interés real es el que paga impuesto.</p>
+      <% end %>
+
+      <h2>Facturas que emitiste</h2>
+      <% if summary.issued.empty? %>
+        <p>No emitiste facturas en <%= year %>.</p>
+      <% else %>
+        <%= table.(summary.issued, 'Cliente', { subtotal: 'Subtotal', tax: 'IVA', isr: 'ISR retenido', iva: 'IVA retenido', total: 'Total' }) { |row| party.(row, direccion: 'emitido', q: Frijolero::Cfdis::GENERIC_RFCS.include?(row[:rfc]) ? row[:name] : row[:rfc]) } %>
+      <% end %>
+
+      <h2>Deducciones personales</h2>
+      <% if summary.deductions.empty? %>
+        <p>No hay facturas de <%= year %> con un uso de deducción personal.</p>
+      <% else %>
+        <%= table.(summary.deductions, 'Concepto', { total: 'Total', cash: 'En efectivo' }) { |row| %(<a href="#{h(list_path(year, uso: row[:use]))}">#{h(Frijolero::App::DEDUCTIONS.fetch(row[:use]))}</a>) } %>
+        <p class="note">Revisa lo pagado en efectivo: varias de estas deducciones solo cuentan con pago por tarjeta, transferencia o cheque.</p>
+      <% end %>
+    <% end %>
+  </main>
+</body>
+</html>

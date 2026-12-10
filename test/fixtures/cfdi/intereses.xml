@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: the yearly interest of a bank, retención 2.0. It was issued in 2026 for the tax year 2025. -->
+<retenciones:Retenciones xmlns:retenciones="http://www.sat.gob.mx/esquemas/retencionpago/2" xmlns:intereses="http://www.sat.gob.mx/esquemas/retencionpago/1/intereses" Version="2.0" FolioInt="1" FechaExp="2026-02-17T17:55:28" LugarExpRetenc="01000" CveRetenc="16" NoCertificado="00001000000000000006" Certificado="x" Sello="x">
+  <retenciones:Emisor RfcE="BAN010101AB6" NomDenRazSocE="BANCO DE EJEMPLO" RegimenFiscalE="601"/>
+  <retenciones:Receptor NacionalidadR="Nacional">
+    <retenciones:Nacional RfcR="PEPJ800101AB1" NomDenRazSocR="JUAN PEREZ PEREZ" DomicilioFiscalR="01000"/>
+  </retenciones:Receptor>
+  <retenciones:Periodo MesIni="01" MesFin="12" Ejercicio="2025"/>
+  <retenciones:Totales MontoTotOperacion="600.00" MontoTotGrav="600.00" MontoTotExent="0.00" MontoTotRet="70.50">
+    <retenciones:ImpRetenidos BaseRet="1000.00" ImpuestoRet="001" MontoRet="70.50" TipoPagoRet="04"/>
+  </retenciones:Totales>
+  <retenciones:Complemento>
+    <intereses:Intereses Version="1.0" SistFinanciero="SI" RetiroAORESRetInt="NO" OperFinancDerivad="NO" MontIntNominal="1000.00" MontIntReal="600.00" Perdida="0.00"/>
+    <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" FechaTimbrado="2025-03-10T10:00:00" RfcProvCertif="AAA010101AAA" NoCertificadoSAT="00001000000000000000" SelloCFD="x" SelloSAT="x" UUID="AAAAAAAA-0000-4000-8000-000000000006"/>
+  </retenciones:Complemento>
+</retenciones:Retenciones>

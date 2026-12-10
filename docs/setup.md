@@ -299,6 +299,70 @@ no hasta hoy. Las cifras de `resultados` y de `balance` son las mismas que las
 de Reportes. Lo que Claude lee pasa por Anthropic: aplican los ajustes de
 privacidad de tu cuenta de Claude.
 
+## Bajar tus facturas del SAT
+
+Facturas muestra tus CFDI: las facturas que emitiste y recibiste, tus recibos
+de nómina y tus constancias de retenciones (intereses, dividendos). El SAT los
+entrega con su servicio de Descarga Masiva, que pide tu e.firma. Por eso hay dos
+pasos, y los dos corren en tu computadora:
+
+- `bin/cfdi-fetch` pide los documentos al SAT y guarda los zips. Usa tu e.firma
+  y nunca habla con Frijolero.
+- `bin/cfdi-push` sube los zips a Frijolero. Usa un token y nunca ve tu e.firma.
+
+La app no guarda tu e.firma ni su contraseña, y no las recibe.
+
+### Antes de empezar
+
+1. En Configuración, escribe tu RFC. El ledger solo acepta los documentos que
+   ese RFC emitió o recibió. Con facturas guardadas, el RFC ya no se puede
+   cambiar.
+2. En "Tokens de la API", crea un token que sirve para "Subir facturas", y
+   cópialo. Ese token no lee nada y no sube estados de cuenta.
+3. Instala [uv](https://docs.astral.sh/uv/), que corre `bin/cfdi-fetch` con su
+   biblioteca, [satcfdi](https://github.com/SAT-CFDI/python-satcfdi).
+
+### Pedir los documentos
+
+```bash
+bin/cfdi-fetch mi.cer mi.key ~/cfdi                  # la lista (Metadata) de emitidos y recibidos
+bin/cfdi-fetch mi.cer mi.key ~/cfdi CFDI             # los XML de emitidos y recibidos
+bin/cfdi-fetch mi.cer mi.key ~/cfdi retenciones CFDI # los XML de las constancias de retenciones
+```
+
+El script pide la contraseña de la e.firma en la terminal y no la guarda. Sin
+fechas, pide los últimos seis años, que es lo más que el SAT entrega. Para otro
+periodo, agrega las dos fechas al final: `2026-01-01 2026-12-31`.
+
+El SAT tarda en preparar una solicitud, de minutos a días. El script guarda el
+id de cada solicitud en la carpeta, consulta cada cinco minutos y baja los zips
+cuando están listos. Puedes detenerlo con Ctrl-C: la siguiente corrida continúa
+con las solicitudes que esperan y no presenta otras.
+
+**El SAT entrega los XML de un periodo dos veces, y nunca más.** Guarda los
+zips. Para probar, pide primero Metadata, que no tiene ese límite. El servicio
+no entrega los PDF.
+
+### Subirlos
+
+```bash
+FRIJOLERO_TOKEN=<token> bin/cfdi-push https://<tu host> ~/cfdi/*.zip
+```
+
+`bin/cfdi-push` corre con el Ruby del sistema y acepta zips y carpetas con
+`.xml`. Al final dice cuántos documentos son nuevos, cuántos ya estaban y
+cuántos rechazó la app, con la razón de cada uno. Un documento que ya está no
+cambia nada, así que puedes subir la misma carpeta otra vez.
+
+La app guarda el XML de cada documento en el bucket, junto a los PDF, y en su
+base de datos lo que usa la página: las partes, las fechas, los importes, los
+impuestos retenidos y cada concepto. Un recibo de nómina cuenta en el año de su
+fecha de pago, y una constancia de retenciones en el ejercicio que declara.
+
+Lo que falta: la app todavía no sabe si un documento se canceló después de
+subirlo, no hace el PDF de una factura y no liga las facturas con los
+movimientos del ledger.
+
 ## Una corrida que falla
 
 La página de la corrida muestra el error y la salida completa. En Recientes,

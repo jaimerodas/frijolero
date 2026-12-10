@@ -79,6 +79,10 @@ module Frijolero
         "#{pdf_prefix(account_key)}#{account_key} #{period}.pdf"
       end
 
+      # The XML of a tax document, next to the PDFs. The UUID comes from CfdiDocument, which
+      # accepts only a UUID.
+      def cfdi_key(uuid) = "#{Ledger.current.pdf_prefix}/cfdi/#{uuid}.xml"
+
       # Read on every call, never cached: a `git pull` or the accounts editor can
       # change the file under a running app, and the file is tiny. A key that is not an
       # ACCOUNT_KEY is left out, so no path is ever made from it.

@@ -1,0 +1,224 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'rack/test'
+
+# Facturas: /facturas, /facturas/lista, the XML of a document and /api/cfdi.
+class FacturasTest < Minitest::Test
+  include Rack::Test::Methods
+  include TestHelpers
+
+  RFC = 'PEPJ800101AB1'
+  ALL = %w[ingreso deduccion emitida nomina pago intereses renta].freeze
+
+  def setup
+    enter_db_ledger
+    Frijolero::Ledger.update('test', rfc: RFC)
+    Frijolero::Ledger.current = Frijolero::Ledger.find('test')
+    without_env(*Frijolero::S3::ENV_KEYS) { @pdfs = Frijolero::App.s3 }
+    Frijolero::App.s3 = @pdfs
+  end
+
+  def teardown
+    Frijolero::App.s3 = nil
+    leave_test_ledger
+  end
+
+  def app = Frijolero::App
+  def in_ledger = { 'SCRIPT_NAME' => LEDGER_ROOT }
+  def xml(name) = File.binread(fixture_path("cfdi/#{name}.xml"))
+  def store(*names) = names.each { |name| Frijolero::Cfdis.store(xml(name), pdfs: @pdfs) }
+  def main = last_response.body[%r{<main>.*</main>}m]
+  def cell(label, text) = %(<td class="amount" data-label="#{label}">#{text}</td>)
+
+  def send_xml(body, scope: 'cfdi')
+    post '/api/cfdi', body, 'CONTENT_TYPE' => 'application/xml', 'frijolero.api_scope' => scope
+    JSON.parse(last_response.body)
+  end
+
+  def test_the_api_takes_a_document_once
+    assert_equal({ 'uuid' => 'aaaaaaaa-0000-4000-8000-000000000004', 'nueva' => true }, send_xml(xml('nomina')))
+    assert_equal 201, last_response.status
+    assert_equal 'application/json', last_response.content_type
+
+    assert_equal({ 'uuid' => 'aaaaaaaa-0000-4000-8000-000000000004', 'nueva' => false }, send_xml(xml('nomina')))
+    assert_equal 200, last_response.status
+    assert_equal [2025], Frijolero::Cfdis.years('test')
+  end
+
+  # A token that uploads statements or reads the ledger writes no document.
+  def test_the_api_needs_a_token_of_its_scope
+    %w[upload read].each do |scope|
+      send_xml(xml('nomina'), scope: scope)
+
+      assert_equal 401, last_response.status
+    end
+    assert_empty Frijolero::Cfdis.years('test')
+  end
+
+  def test_the_api_refuses_what_is_not_a_document_of_the_ledger_with_a_reason
+    { 'hola' => 'no es XML', xml('ingreso').sub(RFC, 'OTRA800101AB1') => 'no es de PEPJ800101AB1',
+      'x' * (Frijolero::CfdiDocument::MAX_BYTES + 5) => '512 KB' }.each do |body, reason|
+      assert_includes send_xml(body).fetch('error'), reason
+      assert_equal 422, last_response.status
+    end
+    assert_empty Frijolero::Cfdis.years('test')
+  end
+
+  def test_a_bucket_failure_is_a_502_and_keeps_nothing
+    failing = Object.new
+    def failing.put(*, **) = raise(Frijolero::S3::Error, 'S3 PUT failed (503)')
+    Frijolero::App.s3 = failing
+
+    assert_equal({ 'error' => 'S3 PUT failed (503)' }, send_xml(xml('nomina')))
+    assert_equal 502, last_response.status
+    assert_empty Frijolero::Cfdis.years('test')
+  end
+
+  def test_an_empty_page_says_what_to_do_next
+    get '/facturas', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_includes main, 'bin/cfdi-push'
+    assert_includes main, %(href="#{LEDGER_ROOT}/tokens")
+
+    Frijolero::DB.execute('UPDATE ledgers SET rfc = NULL')
+    Frijolero::Ledger.current = Frijolero::Ledger.find('test')
+    get '/facturas/lista', {}, in_ledger
+
+    assert_includes main, %(Pon el RFC en la <a href="#{LEDGER_ROOT}/ledger">configuración</a>)
+    assert_ledger_links(last_response.body)
+  end
+
+  def test_the_tax_year_shows_each_block_and_links_to_its_documents
+    store(*ALL)
+
+    get '/facturas', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_ledger_links(last_response.body)
+    list = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;"
+    assert_includes main, %(<a href="#{list}tipo=N&amp;q=PAT010101AB4">PATRON DE EJEMPLO</a>)
+    assert_includes main, cell('Gravado', '10,200.00')
+    assert_includes main, cell('ISR retenido', '1,900.00')
+    assert_includes main, cell('IMSS', '250.00')
+    assert_includes main, 'BANCO DE EJEMPLO</a><span class="note">Intereses</span>'
+    assert_includes main, cell('Monto', '1,000.00') + cell('Interés real', '600.00')
+    assert_includes main, 'FON010101AB7</a><span class="note">Arrendamiento</span></th>' \
+                          "#{cell('Documentos', 1)}#{cell('Monto', '123.24')}#{cell('Interés real', '')}"
+    assert_includes main, '<tr class="total"><th scope="row">Total</th>' \
+                          "#{cell('Documentos', 2)}#{cell('Monto', '1,123.24')}"
+    assert_includes main, 'q=Acme%2C+Inc.">Acme, Inc.</a>'
+    assert_includes main, cell('Total', '20,500.00')
+    assert_includes main, %(<a href="#{list}uso=D01">Honorarios médicos, dentales y hospitalarios</a>)
+    assert_includes main, cell('En efectivo', '800.00')
+  end
+
+  def test_a_year_without_a_block_says_so
+    store('ingreso')
+
+    get '/facturas', {}, in_ledger
+
+    ['No hay recibos de nómina de 2025', 'No hay constancias de retenciones de 2025', 'No emitiste facturas en 2025',
+     'No hay facturas de 2025 con un uso de deducción personal'].each { |line| assert_includes main, line }
+  end
+
+  # The year of the URL when the ledger has documents of it, else the latest.
+  def test_the_year_menu_offers_the_years_with_documents
+    store('ingreso')
+    Frijolero::Cfdis.store(xml('deduccion').sub('Fecha="2025', 'Fecha="2024'), pdfs: @pdfs)
+
+    get '/facturas', {}, in_ledger
+
+    assert_includes main, '<option value="2025" selected>2025</option><option value="2024">2024</option>'
+
+    get '/facturas', { period: '2024' }, in_ledger
+
+    assert_includes main, '<option value="2024" selected>'
+    assert_includes main, 'Honorarios médicos'
+
+    get '/facturas', { period: '1999' }, in_ledger
+
+    assert_includes main, '<option value="2025" selected>'
+  end
+
+  def test_the_list_shows_the_documents_of_the_year_with_their_xml
+    store(*ALL)
+
+    get '/facturas/lista', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_ledger_links(last_response.body)
+    assert_includes main, '<h2>7 documentos</h2>'
+    assert_includes main, 'TIENDA DE EJEMPLO &amp; HIJOS<span class="note">TIE010101AB2</span>'
+    assert_includes main, 'Acme, Inc.<span class="note">XEXX010101000 · emitida</span>'
+    assert_includes main, '<td class="amount" data-label="Total">1,000.00 USD</td>'
+    assert_includes main, '<td data-label="Tipo">Ingreso · D01</td>'
+    assert_includes main, '<td data-label="Tipo">Arrendamiento</td>'
+    assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001/xml")
+  end
+
+  def test_the_list_filters_and_the_year_menu_keeps_the_filters
+    store(*ALL)
+
+    get '/facturas/lista', { tipo: 'R', q: 'banco', direccion: 'recibido' }, in_ledger
+
+    assert_includes main, '<h2>1 documento</h2>'
+    assert_includes main, 'BANCO DE EJEMPLO'
+    refute_includes main, 'FON010101AB7'
+    assert_includes main, '<option value="R" selected>Retenciones</option>'
+    %w[direccion tipo q].each { |name| assert_includes main[/<form[^>]*class="period".*?<select/m], %(name="#{name}") }
+
+    get '/facturas/lista', { uso: 'D01', tipo: 'nope', direccion: "' OR 1=1" }, in_ledger
+
+    assert_includes main, '<h2>1 documento con uso D01</h2>'
+
+    get '/facturas/lista', { q: 'nadie' }, in_ledger
+
+    assert_includes main, 'Ningún documento de 2025 con esos filtros'
+  end
+
+  def test_a_cancelled_document_says_so_in_the_list
+    store('ingreso')
+    Frijolero::DB.execute("UPDATE cfdis SET status = 'cancelado'")
+
+    get '/facturas/lista', {}, in_ledger
+
+    assert_includes main, 'TIE010101AB2 · cancelada'
+  end
+
+  # On disk, the URL is the app's own /pdfs route, which serves the XML as XML.
+  def test_the_xml_of_a_document_is_the_file_that_came_in
+    store('ingreso')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001/xml', {}, in_ledger
+
+    assert_equal 302, last_response.status
+    location = URI(last_response.headers['Location']).path
+    assert_equal "#{LEDGER_ROOT}/pdfs/frijolero/cfdi/aaaaaaaa-0000-4000-8000-000000000001.xml", location
+
+    get location.delete_prefix(LEDGER_ROOT), {}, in_ledger
+
+    assert_equal xml('ingreso'), last_response.body.b
+    assert_includes last_response.content_type, 'xml'
+  end
+
+  def test_the_xml_of_an_unknown_or_malformed_uuid_is_a_404
+    store('ingreso')
+    other = Frijolero::Ledger.create(owner_id: 1, name: 'Otro')
+    Frijolero::Ledger.update(other.id, rfc: RFC)
+    Frijolero::Ledger.with(Frijolero::Ledger.find(other.id)) { store('nomina') }
+
+    ['aaaaaaaa-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000099', '..%2F..%2Fx'].each do |uuid|
+      get "/facturas/#{uuid}/xml", {}, in_ledger
+
+      assert_equal 404, last_response.status, uuid
+    end
+  end
+
+  def test_the_header_has_the_section
+    get '/facturas', {}, in_ledger
+
+    assert_includes last_response.body, %(<a href="#{LEDGER_ROOT}/facturas" aria-current="page">Facturas</a>)
+  end
+end

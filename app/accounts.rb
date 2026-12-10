@@ -65,12 +65,13 @@ module Frijolero
       erb :account, locals: { key: key, rows: [], error: e.message }
     end
 
-    # A PDF on disk (LocalPdfs#presigned_url). Nothing here when S3 has them.
+    # A PDF or the XML of a tax document on disk (LocalPdfs#presigned_url), with the type
+    # of its extension. Nothing here when S3 has them.
     get '/pdfs/*' do
       file = LocalPdfs.new(Config.pdfs_dir).path(params['splat'].first)
-      halt 404, 'No hay ese PDF' unless file
+      halt 404, 'No hay ese archivo' unless file
 
-      send_file file, type: 'application/pdf'
+      send_file file
     end
 
     get '/accounts/:key/config' do

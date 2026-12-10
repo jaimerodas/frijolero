@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Sube a Frijolero los XML de tus CFDI y de tus CFDI de retenciones: los zips que baja
+# bin/cfdi-fetch, o carpetas con los .xml. Corre con el Ruby del sistema, sin gemas.
+# Un documento que el ledger ya tiene no cambia nada, así que se puede repetir.
+#
+# Uso: FRIJOLERO_TOKEN=<token> bin/cfdi-push <URL de Frijolero> <zip o carpeta>...
+# El token se crea en Configuración → Tokens de la API, para "Subir facturas".
+
+require 'json'
+require 'net/http'
+require 'tmpdir'
+
+USAGE = 'uso: FRIJOLERO_TOKEN=<token> bin/cfdi-push <URL de Frijolero> <zip o carpeta>...'
+token = ENV.fetch('FRIJOLERO_TOKEN') { abort USAGE }
+abort USAGE if ARGV.size < 2
+uri = URI.join(ARGV.first, '/api/cfdi')
+
+Dir.mktmpdir do |tmp|
+  files = ARGV.drop(1).each_with_index.flat_map do |source, index|
+    next Dir.glob(File.join(source, '**/*.xml'), File::FNM_CASEFOLD) if File.directory?(source)
+
+    abort "#{source} no es un zip ni una carpeta" unless File.file?(source) && source.downcase.end_with?('.zip')
+
+    system('unzip', '-q', '-o', source, '-d', File.join(tmp, index.to_s)) or abort "unzip no pudo abrir #{source}"
+    Dir.glob(File.join(tmp, index.to_s, '**/*.xml'), File::FNM_CASEFOLD)
+  end
+  abort 'No hay ningún .xml ahí' if files.empty?
+
+  counts = Hash.new(0)
+  summary = -> { "#{counts[:nuevas]} nuevas, #{counts[:repetidas]} que ya estaban, #{counts[:rechazadas]} rechazadas" }
+  Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https') do |http|
+    files.sort.each do |file|
+      response = http.post(uri.path, File.binread(file), 'Authorization' => "Bearer #{token}",
+                                                         'Content-Type' => 'application/xml')
+      case response.code
+      when '201' then counts[:nuevas] += 1
+      when '200' then counts[:repetidas] += 1
+      when '422'
+        counts[:rechazadas] += 1
+        warn "#{File.basename(file)}: #{JSON.parse(response.body)['error']}"
+      else # the token, the bucket or the server: the next ones would fail the same way
+        abort "#{File.basename(file)}: #{response.code} #{response.body[0, 200]}\nSe detuvo: #{summary.call}"
+      end
+    end
+  end
+  puts summary.call
+end

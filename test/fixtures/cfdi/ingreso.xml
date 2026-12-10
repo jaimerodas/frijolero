@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: a received invoice, CFDI 4.0, paid by credit card. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Serie="A" Folio="17" Fecha="2025-03-10T09:58:12" FormaPago="04" MetodoPago="PUE" Moneda="MXN" SubTotal="1000.00" Descuento="100.00" Total="1044.00" TipoDeComprobante="I" Exportacion="01" LugarExpedicion="01000" NoCertificado="00001000000000000001" Certificado="x" Sello="x">
+  <cfdi:Emisor Rfc="TIE010101AB2" Nombre="TIENDA DE EJEMPLO &amp; HIJOS" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="PEPJ800101AB1" Nombre="JUAN PEREZ PEREZ" DomicilioFiscalReceptor="01000" RegimenFiscalReceptor="605" UsoCFDI="G03"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="53131600" NoIdentificacion="1_B000000001_1" Cantidad="2" ClaveUnidad="H87" Descripcion="Jabón de manos, 500 ml" ValorUnitario="250.00" Importe="500.00" Descuento="100.00" ObjetoImp="02"/>
+    <cfdi:Concepto ClaveProdServ="14111700" Cantidad="1" ClaveUnidad="H87" Descripcion="Papel, 12 rollos" ValorUnitario="500.00" Importe="500.00" ObjetoImp="02"/>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosTrasladados="144.00">
+    <cfdi:Traslados><cfdi:Traslado Base="900.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="144.00"/></cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" FechaTimbrado="2025-03-10T10:00:00" RfcProvCertif="AAA010101AAA" NoCertificadoSAT="00001000000000000000" SelloCFD="x" SelloSAT="x" UUID="AAAAAAAA-0000-4000-8000-000000000001"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

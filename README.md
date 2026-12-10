@@ -87,6 +87,18 @@ de arriba. El disco lleva a la página de errores.
 Claude puede leer el ledger y contestar preguntas sobre tu dinero, por ejemplo
 en qué se fue el mes (ver [setup.md](docs/setup.md#preguntarle-a-claude)).
 
+**Facturas** guarda tus CFDI: las facturas que emitiste y recibiste, tus
+recibos de nómina y tus constancias de retenciones. Dos scripts los bajan del
+SAT con tu e.firma, que nunca sale de tu computadora, y los suben a la app (ver
+[setup.md](docs/setup.md#bajar-tus-facturas-del-sat)). Tiene dos páginas:
+
+- Año fiscal: lo que dicen los documentos de un año, para tu declaración
+  anual. Sueldos por patrón (gravado, exento, ISR retenido, IMSS), intereses y
+  otras retenciones por emisor, las facturas que emitiste por cliente, y tus
+  deducciones personales por concepto, con lo que pagaste en efectivo. La
+  página no calcula el impuesto.
+- Lista: los documentos del año, con filtros y el XML de cada uno.
+
 ## Documentación
 
 - [Instalar, correr y desplegar](docs/setup.md)

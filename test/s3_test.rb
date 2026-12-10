@@ -125,6 +125,21 @@ class S3Test < Minitest::Test
     assert_equal '%28x%29', client.send(:uri_encode, '(x)')
   end
 
+  # The XML of a tax document: the browser shows it instead of offering a download.
+  def test_put_sends_the_content_type_that_the_caller_names
+    client = s3
+    client.transport = transport = FakeTransport.new
+    file = Tempfile.create(['cfdi', '.xml'])
+    file.close
+
+    client.put('cfdi/a.xml', file.path, content_type: 'application/xml')
+
+    assert_equal 'application/xml', transport.headers['content-type']
+    assert_includes transport.headers['authorization'], 'SignedHeaders=content-type;host;'
+  ensure
+    File.delete(file.path)
+  end
+
   def test_put_signs_the_request_and_hands_it_to_the_transport
     client = s3(now: Time.utc(2026, 9, 5, 10, 0, 0))
     transport = FakeTransport.new

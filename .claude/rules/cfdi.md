@@ -1,0 +1,71 @@
+---
+paths:
+  - "app/facturas.rb"
+  - "app/views/facturas*.erb"
+  - "app/views/_facturas_head.erb"
+  - "lib/cfdi_document.rb"
+  - "lib/cfdis.rb"
+  - "db/7_cfdi.sql"
+  - "bin/cfdi-fetch"
+  - "bin/cfdi-push"
+  - "test/cfdi_document_test.rb"
+  - "test/cfdis_test.rb"
+  - "test/app/facturas_test.rb"
+  - "test/fixtures/cfdi/*"
+---
+
+# Facturas (`app/facturas.rb`, `lib/cfdis.rb`, `lib/cfdi_document.rb`)
+
+A ledger keeps the tax documents of one person: the CFDI that they issued and received (invoices, payroll receipts, payment receipts) and the CFDI de retenciones that they received (interest, dividends, rent). The page shows what the documents say. It calculates no tax, and nothing here writes to the ledger repo.
+
+The path of a document:
+
+1. `bin/cfdi-fetch` runs on the person's laptop. It asks the SAT's Descarga Masiva web service for the documents, with the person's e.firma, and saves the zips. The app never sees the e.firma: no code in `app/` or `lib/` reads a `.cer`, a `.key` or their password, and none must.
+2. `bin/cfdi-push` posts each XML of the zips to `POST /api/cfdi`, with a token of the scope `cfdi`.
+3. `Cfdis.store` reads the XML (`CfdiDocument.parse`), puts the file in the bucket and writes one row in `cfdis` and one row per line in `cfdi_lines`.
+
+## The SAT's service (`bin/cfdi-fetch`)
+
+- It is a Python script for `uv`, with `satcfdi` pinned in its header. It is not part of the app and the image does not run it.
+- A request is asynchronous: the script presents it, saves its id in a `.solicitud` file, and checks every five minutes. A finished request becomes `.terminada`, and a failed one `.fallida`.
+- The SAT gives the XML of one period twice, and never again (error 5002). So the script presents a request only at its start, and only when none of that type waits. Do not add a retry that presents a request.
+- Metadata is the list of the documents, with the cancelled ones. An XML request must ask for the valid documents only.
+- The start date cannot be older than six years to the day. The retenciones are another service, and the script asks it for the received ones only.
+- The service gives no PDF.
+
+## The intake (`POST /api/cfdi`)
+
+- The route starts with `api_scope 'cfdi'` (see `signin.md`). A token of that scope sends documents and reads nothing.
+- The body is one XML. The answers are JSON: 201 for a new document, 200 for one that the ledger has, 422 with the reason for one that it refuses, and 502 when the bucket fails.
+- `CfdiDocument.parse` is a trust boundary, because the XML comes from a person:
+  - It refuses a body over 512 KB, and the route reads no more than that.
+  - It refuses a document with a DOCTYPE before REXML sees it, so the document defines no entity.
+  - The UUID of the SAT's stamp becomes the key in the bucket and a file name on disk, so it must match `CfdiDocument::UUID`. The app stores it in lower case.
+  - It takes a CFDI 3.3 or 4.0 and a retención 1.0 or 2.0, by the namespace of the root.
+- The app does not check the SAT's signature. A person can send a document that they made, and it shows only in their own ledger.
+- `ledgers.rfc` says whose documents the ledger takes (the RFC field of `/ledger`). `Cfdis.store` refuses a document where that RFC is not the issuer or the receiver, and a ledger without an RFC refuses every document. The side that the RFC has is the `direction` of the row, so `/ledger/rfc` refuses a change while the ledger has documents.
+- The bucket goes before the rows. A bucket failure leaves no row, so the next push sends the document again. `(ledger_id, uuid)` is the primary key, so two pushes at once write one row.
+
+## The rows (`db/7_cfdi.sql`)
+
+- Money is an integer of millionths of the document's currency, because a retención has six decimals. `rate` is the exchange rate as text. `Cfdis.pesos` converts with BigDecimal. A payment receipt has the currency `XXX` and no amounts.
+- `year` is the tax year, set at the intake:
+  - A payroll receipt: the year of its pay date (`FechaPago`), not of its issue. A receipt of January can pay December.
+  - A retención: the year that it states (`Ejercicio`). A bank issues the document of one year in February of the next.
+  - Any other document: the year of its date.
+- A payroll receipt can hold two `Nomina` blocks, and the row adds them. Its lines are each percepción, deducción and otro pago. Deducción 002 is ISR and 001 is IMSS.
+- The two versions of a retención name the same things differently (`RfcE` and `RFCEmisor`, `Ejercicio` and `Ejerc`). `CfdiDocument::Xml#value` takes a list of names.
+- For interest, the total of a retención is not reliable: one bank puts the real interest there and another the nominal. The `Intereses` block states both, and it becomes a line (`amount` is the nominal interest, `taxed` the real one). A retención of interest without that block has only its total.
+- `status` is `vigente` for every row. Nothing sets `cancelado` yet: the XML requests bring only valid documents, and no code reads the Metadata.
+- The lines of the concepts keep the description, the SKU (`NoIdentificacion`) and the SAT's product code. No page shows them yet.
+
+## The pages
+
+- `/facturas` is one tax year, in four tables: salary by employer, retenciones by issuer and type, issued invoices by client, and personal deductions (UsoCFDI D01 to D10) by use. `Cfdis.year` adds them up in Ruby from the valid rows of the year. Each row links to its documents in the list.
+- Every foreign client has the RFC `XEXX010101000`, so the issued invoices group those by name, without its case and punctuation. A credit note (E) takes away, and a payment receipt (P) adds nothing.
+- The year menu offers the years that have a document, and `reports.js` submits it.
+- `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value.
+- `/facturas/<uuid>/xml` redirects to the file in the bucket, for a UUID that has a row in the current ledger. On disk, the `/pdfs/*` route serves it with the type of its extension.
+- The names of the catalogs (`RETENTION_TYPES`, `DEDUCTIONS`) come from the SAT's c_CveRetenc and c_UsoCFDI.
+- The tables have the class `parties` (see `ui-design.md`).
+- The fixtures in `test/fixtures/cfdi` are invented. No real document goes into the repo.

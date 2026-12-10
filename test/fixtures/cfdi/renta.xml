@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: rent with ISR and IVA withheld, retención 1.0, which names its attributes differently. -->
+<retenciones:Retenciones xmlns:retenciones="http://www.sat.gob.mx/esquemas/retencionpago/1" Version="1.0" FolioInt="2" FechaExp="2025-09-03T06:08:38-06:00" CveRetenc="05" NumCert="00001000000000000007" Cert="x" Sello="x">
+  <retenciones:Emisor RFCEmisor="FON010101AB7"/>
+  <retenciones:Receptor Nacionalidad="Nacional">
+    <retenciones:Nacional RFCRecep="PEPJ800101AB1"/>
+  </retenciones:Receptor>
+  <retenciones:Periodo MesIni="8" MesFin="8" Ejerc="2025"/>
+  <retenciones:Totales montoTotOperacion="123.24" montoTotGrav="123.24" montoTotExent="0" montoTotRet="32.03">
+    <retenciones:ImpRetenidos Impuesto="01" montoRet="12.32" TipoPagoRet="Pago provisional"/>
+    <retenciones:ImpRetenidos Impuesto="02" montoRet="19.71" TipoPagoRet="Pago definitivo"/>
+  </retenciones:Totales>
+  <retenciones:Complemento>
+    <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" version="1.0" UUID="aaaaaaaa-0000-4000-8000-000000000007" FechaTimbrado="2025-09-03T06:24:12" selloCFD="x" noCertificadoSAT="00001000000000000000" selloSAT="x"/>
+  </retenciones:Complemento>
+</retenciones:Retenciones>

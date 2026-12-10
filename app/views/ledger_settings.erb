@@ -29,6 +29,13 @@
       <p class="actions"><button type="submit">Guardar</button></p>
     </form>
 
+    <form method="post" action="<%= ledger_path('/ledger/rfc') %>">
+      <label for="rfc">RFC</label>
+      <input type="text" id="rfc" name="rfc" value="<%= h(ledger.rfc) %>" maxlength="13" autocapitalize="characters" spellcheck="false">
+      <p class="note">El RFC de la persona de este ledger. <a href="<%= ledger_path('/facturas') %>">Facturas</a> solo acepta los documentos que ese RFC emitió o recibió.</p>
+      <p class="actions"><button type="submit">Guardar</button></p>
+    </form>
+
     <h2>Remoto</h2>
     <% if origin %>
       <p><code><%= h(origin) %></code></p>

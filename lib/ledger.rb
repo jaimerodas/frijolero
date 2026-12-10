@@ -13,7 +13,11 @@ module Frijolero
   # One ledger: `repo_dir` is its git clone, `dir` holds the rest (the job log, the
   # uploads, the PDFs without a bucket, the deploy key). The rows are in DB; `from_row`
   # puts both directories under DATA_DIR, and a test can point them anywhere.
-  Ledger = Data.define(:id, :owner_id, :name, :main_file, :pdf_prefix, :dir, :repo_dir) do
+  Ledger = Data.define(:id, :owner_id, :name, :main_file, :pdf_prefix, :dir, :repo_dir, :rfc) do
+    # `rfc` is the RFC of the person whose tax documents the ledger takes (see Cfdis). A
+    # ledger that a test makes by hand has none.
+    def initialize(rfc: nil, **rest) = super
+
     @locks = {}
     @locks_mutex = Mutex.new
 
@@ -40,7 +44,7 @@ module Frijolero
     def self.from_row(row)
       dir = File.join(Config.data_dir, 'ledgers', row['id'])
       new(id: row['id'], owner_id: row['owner_id'], name: row['name'], main_file: row['main_file'],
-          pdf_prefix: row['pdf_prefix'], dir: dir, repo_dir: File.join(dir, 'repo'))
+          pdf_prefix: row['pdf_prefix'], dir: dir, repo_dir: File.join(dir, 'repo'), rfc: row['rfc'])
     end
 
     # 8 characters from [a-z0-9]. The primary key refuses a repeat, which 36^8 makes rare.
@@ -66,8 +70,8 @@ module Frijolero
     # its prefix, frijolero, holds every other ledger and the backups.
     def own_pdfs? = pdf_prefix == Ledger.own_prefix(id)
 
-    # Its PDFs (an S3 or a LocalPdfs), then its directory (the clone, the job log, the
-    # uploads and the deploy key), then its rows. The bucket goes first because it is the
+    # Its PDFs and the XML of its tax documents (an S3 or a LocalPdfs), then its directory
+    # (the clone, the job log, the uploads and the deploy key), then its rows. The bucket goes first because it is the
     # step that can fail: the row stays until the rest is gone, so the delete can run again.
     # Its usage rows stay: the cap of the month counts them.
     def self.destroy(ledger, pdfs)
@@ -78,26 +82,33 @@ module Frijolero
         FileUtils.rm_rf(ledger.dir)
         DB.transaction do
           DB.execute('DELETE FROM api_tokens WHERE ledger_id = ?', ledger.id)
+          DB.execute('DELETE FROM cfdis WHERE ledger_id = ?', ledger.id) # its lines go with it
           DB.execute('DELETE FROM ledgers WHERE id = ?', ledger.id)
         end
       end
     end
 
-    # The column names come from this list, never from the caller. The app appends to
-    # the main file, so it must be a .beancount in the root: a path out of the ledger
-    # would write to another one.
+    # The column names come from this list, never from the caller.
     def self.update(id, **fields)
-      unknown = fields.keys - %i[name main_file remote_url]
+      unknown = fields.keys - %i[name main_file remote_url rfc]
       raise ArgumentError, "Ledger.update no cambia #{unknown.join(', ')}" if unknown.any?
 
-      main = fields[:main_file]
-      if main && !(File.basename(main) == main && main.end_with?('.beancount'))
-        raise ArgumentError, "El archivo principal es un .beancount en la raíz del ledger, no #{main}"
-      end
-
+      check(fields)
       DB.execute("UPDATE ledgers SET #{fields.keys.map { |key| "#{key} = ?" }.join(', ')} WHERE id = ?",
                  *fields.values, id)
     end
+
+    # The app appends to the main file, so it must be a .beancount in the root: a path out
+    # of the ledger would write to another one. An RFC has 12 characters for a company and
+    # 13 for a person.
+    def self.check(fields)
+      main, rfc = fields.values_at(:main_file, :rfc)
+      if main && !(File.basename(main) == main && main.end_with?('.beancount'))
+        raise ArgumentError, "El archivo principal es un .beancount en la raíz del ledger, no #{main}"
+      end
+      raise ArgumentError, "#{rfc} no es un RFC" if rfc && !rfc.match?(/\A[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\z/)
+    end
+    private_class_method :check
 
     def deploy_key = File.join(dir, 'deploy_key')
 

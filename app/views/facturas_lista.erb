@@ -1,0 +1,59 @@
+<%
+  keep = { direccion: filters[:direction], tipo: filters[:type], uso: filters[:use], q: filters[:query] }.compact
+  types = Frijolero::App::INVOICE_TYPES.slice('I', 'E', 'P', 'N').merge('R' => 'Retenciones')
+%>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <%= head('Facturas') %>
+  <script src="/reports.js" defer></script>
+</head>
+<body>
+  <%= topbar %>
+  <main>
+    <%= erb :_facturas_head, layout: false, locals: { years: years, year: year, keep: keep } %>
+    <% if year %>
+      <header class="page-head">
+        <hgroup><h2><%= rows.size == 1 ? '1 documento' : "#{thousands(rows.size)} documentos" %><% if filters[:use] %> con uso <%= h(filters[:use]) %><% end %></h2></hgroup>
+        <form method="get" action="<%= ledger_path('/facturas/lista') %>" role="search">
+          <input type="hidden" name="period" value="<%= year %>">
+          <select name="direccion" aria-label="Emitidas o recibidas">
+            <option value="">Emitidas y recibidas</option>
+            <% { 'recibido' => 'Recibidas', 'emitido' => 'Emitidas' }.each do |value, label| %><option value="<%= value %>"<% if filters[:direction] == value %> selected<% end %>><%= label %></option><% end %>
+          </select>
+          <select name="tipo" aria-label="Tipo">
+            <option value="">Todos los tipos</option>
+            <% types.each do |value, label| %><option value="<%= value %>"<% if filters[:type] == value %> selected<% end %>><%= label %></option><% end %>
+          </select>
+          <input type="search" name="q" value="<%= h(filters[:query]) %>" aria-label="Buscar" placeholder="Nombre o RFC">
+          <button type="submit">Buscar</button>
+        </form>
+      </header>
+      <% if rows.empty? %>
+        <p>Ningún documento de <%= year %> con esos filtros. <a href="<%= h(list_path(year)) %>">Ver todos</a></p>
+      <% else %>
+        <div class="table-wrap">
+          <table class="parties">
+            <thead>
+              <tr><th>Emisor o cliente</th><th>Fecha</th><th>Tipo</th><th class="amount">Total</th><th></th></tr>
+            </thead>
+            <tbody>
+              <% rows.each do |row| %>
+                <% issued = row['direction'] == 'emitido' %>
+                <% side = issued ? 'receiver' : 'issuer' %>
+                <tr>
+                  <th scope="row"><%= h(row["#{side}_name"] || row["#{side}_rfc"]) %><span class="note"><%= h(row["#{side}_rfc"]) %><% if issued %> · emitida<% end %><% if row['status'] == 'cancelado' %> · cancelada<% end %></span></th>
+                  <td class="date" data-label="Fecha"><%= h(row['issued_at'][0, 10]) %></td>
+                  <td data-label="Tipo"><%= h(document_type(row)) %><% if row['use'].to_s.match?(Frijolero::Cfdis::DEDUCTION) %> · <%= h(row['use']) %><% end %></td>
+                  <td class="amount" data-label="Total"><%= pesos(row['total']) %><% unless %w[MXN XXX].include?(row['currency']) %> <%= h(row['currency']) %><% end %></td>
+                  <td><a href="<%= ledger_path("/facturas/#{row['uuid']}/xml") %>" aria-label="XML de <%= h(row["#{side}_name"] || row["#{side}_rfc"]) %>, <%= h(row['issued_at'][0, 10]) %>">XML</a></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      <% end %>
+    <% end %>
+  </main>
+</body>
+</html>

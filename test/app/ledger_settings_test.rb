@@ -46,6 +46,47 @@ class LedgerSettingsTest < Minitest::Test
     assert_ledger_links(body)
   end
 
+  def test_the_rfc_is_saved_in_upper_case_and_shows_on_the_page
+    post '/ledger/rfc', { rfc: ' pepj800101ab1 ' }, 'SCRIPT_NAME' => LEDGER_ROOT
+
+    assert_equal 303, last_response.status
+    assert_equal 'PEPJ800101AB1', Frijolero::Ledger.find('test').rfc
+
+    Frijolero::Ledger.current = Frijolero::Ledger.find('test') # LedgerScope reads the row on each request
+    page
+
+    assert_includes last_response.body, 'name="rfc" value="PEPJ800101AB1"'
+    assert_includes last_response.body, %(action="#{LEDGER_ROOT}/ledger/rfc")
+  end
+
+  def test_what_is_not_an_rfc_is_refused_and_an_empty_one_clears_it
+    post '/ledger/rfc', { rfc: 'PEPJ80' }, 'SCRIPT_NAME' => LEDGER_ROOT
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'PEPJ80 no es un RFC.'
+    assert_nil Frijolero::Ledger.find('test').rfc
+
+    Frijolero::Ledger.update('test', rfc: 'PEPJ800101AB1')
+    post '/ledger/rfc', { rfc: '' }, 'SCRIPT_NAME' => LEDGER_ROOT
+
+    assert_equal 303, last_response.status
+    assert_nil Frijolero::Ledger.find('test').rfc
+  end
+
+  # Each document keeps the side that the RFC had in it.
+  def test_the_rfc_stays_once_the_ledger_has_documents
+    Frijolero::Ledger.update('test', rfc: 'PEPJ800101AB1')
+    Frijolero::Ledger.current = Frijolero::Ledger.find('test')
+    Frijolero::Cfdis.store(File.binread(fixture_path('cfdi/ingreso.xml')),
+                           pdfs: Frijolero::LocalPdfs.new(File.join(@tmp, 'bucket')))
+
+    post '/ledger/rfc', { rfc: 'TIE010101AB2' }, 'SCRIPT_NAME' => LEDGER_ROOT
+
+    assert_equal 422, last_response.status
+    assert_includes last_response.body, 'no se puede cambiar'
+    assert_equal 'PEPJ800101AB1', Frijolero::Ledger.find('test').rfc
+  end
+
   def test_rename
     post '/ledger/name', { name: ' Casa ' }, 'SCRIPT_NAME' => LEDGER_ROOT
 

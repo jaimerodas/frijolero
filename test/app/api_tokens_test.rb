@@ -69,6 +69,16 @@ class ApiTokensPageTest < Minitest::Test
     assert_includes last_response.body, '<td data-label="Sirve para">Leer el ledger</td>'
   end
 
+  def test_a_token_to_send_invoices_shows_the_command
+    with_env('APP_URL' => 'https://frijolero.test') { post '/tokens', { name: 'Laptop', scope: 'cfdi' }, in_ledger }
+
+    raw = last_response.body[/value="([A-Za-z0-9_-]{43,})"/, 1]
+    assert_equal %w[test cfdi], Tokens.find(raw)
+    assert_includes last_response.body, 'bin/cfdi-push https://frijolero.test'
+    refute_includes last_response.body, '/api/upload'
+    assert_includes last_response.body, '<td data-label="Sirve para">Subir facturas</td>'
+  end
+
   def test_create_needs_a_known_scope
     ['', 'admin'].each do |scope|
       post '/tokens', { name: 'iPhone', scope: scope }, in_ledger
