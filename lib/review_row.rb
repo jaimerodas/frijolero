@@ -3,11 +3,13 @@
 module Frijolero
   # One row of Revisar's form: its line, its transaction, its fields, each on one line as a Beancount
   # string must be, and the parts that "Dividir" takes out of it, [[account, amount]]. The pattern
-  # counts only with its Regla box, and never with a part: a rule cannot hold a split.
-  ReviewRow = Data.define(:line, :transaction, :choice, :parts) do
+  # counts only with its Regla box, and never with a part: a rule cannot hold a split. `link` is
+  # the UUID of the tax document that the person accepted for the row (CfdiLinks), or nil.
+  ReviewRow = Data.define(:line, :transaction, :choice, :parts, :link) do
     def pattern = choice['pattern']
     def accounts = [choice['account'], *parts.map(&:first)]
-    def changed? = !(changes.empty? && parts.empty?)
+    def changed? = !(changes.empty? && parts.empty? && uuid.nil?)
+    def uuid = link.to_s[CfdiDocument::UUID]
 
     # The account, and the payee and narration where they differ from what the row shows: the
     # narration shows only after a rule or a person replaced the description. An empty field keeps.
@@ -18,10 +20,12 @@ module Frijolero
             .transform_keys(&:to_sym)
     end
 
-    # The parts, then the fields: a new narration adds a line over the postings.
+    # The parts, then the fields: a new narration adds a line over the postings. The link goes
+    # last, because its line moves the postings down.
     def write
       index = divide(transaction)
       transaction.apply(**dated(changes), posting_index: index) unless changes.empty?
+      transaction.annotate(CfdiLinks::KEY, uuid) if uuid
     end
 
     # What Transaction#split says about the parts, tried on a copy of the transaction, or nil.

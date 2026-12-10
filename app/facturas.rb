@@ -40,11 +40,12 @@ module Frijolero
     # the file fails, the page says so and keeps what the row has.
     get '/facturas/:uuid' do
       row = document
+      link = CfdiLinks.all[row['uuid']]
       detail = CfdiDetail.read(self.class.s3.get(Config.cfdi_key(row['uuid'])))
-      erb :factura, locals: { row: row, detail: detail }
+      erb :factura, locals: { row: row, detail: detail, link: link }
     rescue S3::Error, CfdiDocument::Invalid
       status 502
-      erb :factura, locals: { row: row, detail: nil }
+      erb :factura, locals: { row: row, detail: nil, link: link }
     end
 
     # The XML as the SAT gave it: a signed URL of the bucket, or the app's own /pdfs route.

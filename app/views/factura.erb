@@ -32,7 +32,7 @@
     <header class="page-head">
       <hgroup>
         <h1><%= h(title) %></h1>
-        <p class="note"><% if folio %>Folio <%= h(folio) %> · <% end %><%= issued ? 'Emitida' : 'Recibida' %> el <%= h(row['issued_at'][0, 10]) %><% if row['status'] == 'cancelado' %> · cancelada<% end %></p>
+        <p class="note"><% if folio %>Folio <%= h(folio) %> · <% end %><%= issued ? 'Emitida' : 'Recibida' %> el <%= h(row['issued_at'][0, 10]) %><% if row['status'] == 'cancelado' %> · cancelada<% end %><% if link %> · <a href="<%= h(ledger_path("/files/#{Rack::Utils.escape_path(link[:file])}")) %>#L<%= link[:line] %>">En el ledger el <%= h(link[:date]) %></a><% end %></p>
       </hgroup>
       <% unless row['currency'] == 'XXX' %><data value="<%= row['total'] %>"><%= pesos(row['total']) %> <%= h(row['currency']) %></data><% end %>
     </header>

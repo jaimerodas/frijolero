@@ -338,6 +338,26 @@ class FacturasTest < Minitest::Test
     assert_includes main, '<div><dt>IVA 16%</dt><dd>144.00</dd></div><div><dt>Total</dt><dd>1,044.00</dd></div>'
   end
 
+  # The transaction of the ledger that names the document (CfdiLinks).
+  def test_a_document_links_to_its_transaction_in_the_ledger
+    store('ingreso')
+    dir = Frijolero::Config.ledger_dir
+    FileUtils.mkdir_p(File.join(dir, 'accounts', 'BBVA TDC'))
+    File.write(File.join(dir, 'accounts', 'BBVA TDC', 'BBVA TDC 2503.beancount'), <<~BEAN)
+      2025-03-11 * "Tienda" "Jabón"
+        cfdi: "aaaaaaaa-0000-4000-8000-000000000001"
+        Liabilities:BBVA  -1,044.00 MXN
+        Expenses:Home
+    BEAN
+    File.write(File.join(dir, 'main.beancount'), %(include "accounts/BBVA TDC/BBVA TDC 2503.beancount"\n))
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount#L1"
+    assert_includes main, %(Recibida el 2025-03-10 · <a href="#{file}">En el ledger el 2025-03-11</a>)
+    assert_ledger_links(last_response.body)
+  end
+
   def test_the_list_links_each_document_to_its_page
     store('ingreso')
 

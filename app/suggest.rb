@@ -41,17 +41,19 @@ module Frijolero
 
     helpers do
       # Revisar's part: the guesses, the corrida that is making them, and the button while
-      # there are none, none is coming and the model can be asked.
-      def suggest_locals(account, period)
+      # there are none, none is coming and the model can be asked. `invoiced` are the rows with
+      # a tax document: one of them without a guess also brings the button, because its
+      # invoice came after the guesses.
+      def suggest_locals(account, period, invoiced)
         label = "#{SUGGEST_LABEL}#{account} #{period}"
         pending = self.class.jobs.pending(label)
-        { guesses: Suggestions.read(account, period), suggesting: pending,
-          can_suggest: !pending && can_suggest?(account, period) }
+        guesses = Suggestions.read(account, period)
+        missing = !File.exist?(Suggestions.path(account, period)) ||
+                  invoiced.any? { |row| !guesses.key?(Suggestions.key(row)) }
+        { guesses: guesses, suggesting: pending, can_suggest: !pending && missing && can_suggest? }
       end
 
-      def can_suggest?(account, period)
-        self.class.client && !File.exist?(Suggestions.path(account, period)) && !Usage.capped?(Ledger.current.owner_id)
-      end
+      def can_suggest? = self.class.client && !Usage.capped?(Ledger.current.owner_id)
     end
   end
 end

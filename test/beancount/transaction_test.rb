@@ -363,6 +363,17 @@ class BeancountTransactionTest < Minitest::Test
     assert_equal [BigDecimal('800'), 'MXN'], undetailed.divisible(2)
   end
 
+  def test_annotate_adds_a_line_of_metadata_under_the_header_with_the_indent_of_the_body
+    tx = transaction_for(%(2026-10-05 * "Amazon" ""\n    source_desc: "AMAZON MX"\n    Liabilities:Amex  -1.00 MXN\n))
+
+    tx.annotate('cfdi', 'a "b"')
+
+    assert_equal %(    cfdi: "a \\"b\\""\n), tx.block[:lines][1]
+    assert_equal 'a "b"', tx.metadata['cfdi']
+    assert_equal 'AMAZON MX', tx.description
+    assert_equal 3, tx.postings.first[:index], 'the postings moved down'
+  end
+
   private
 
   def convert_json(transaction)

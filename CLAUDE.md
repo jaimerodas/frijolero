@@ -134,7 +134,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
-| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `bin/cfdi-fetch` and `bin/cfdi-push` |
+| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks` and `CfdiMatch` (the `cfdi:` line that links a transaction to its document), `bin/cfdi-fetch` and `bin/cfdi-push` |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
 | `operations.md` | Environment variables, Operations: deploy, secrets, memory, image, backups, bucket rules |

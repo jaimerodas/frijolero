@@ -99,6 +99,8 @@
                 given = {} unless given.is_a?(Hash)
                 error = review[:errors][line]
                 guessed = guesses[Frijolero::Suggestions.key(tx)] || []
+                # The tax document that the row most likely paid. Its box starts ticked, and a form that came back keeps what the person left.
+                invoice = invoices[tx[:line]]
                 # What Cuenta classifies: the row's amount, or what an earlier split left without an account.
                 unclassified = tx[:shares] ? tx[:shares][tx[:accounts].index('Expenses:FIXME')] : tx[:amount]
                 # The first guess starts in the field, so Guardar saves it unless the person changes it.
@@ -119,7 +121,7 @@
                   <div class="fields">
                     <input name="choice[<%= line %>][account]" value="<%= h(chosen) %>" class="account" list="review-accounts" placeholder="Cuenta" aria-label="Cuenta de <%= h(merchant) %>" autocomplete="off" spellcheck="false">
                     <input name="choice[<%= line %>][payee]" value="<%= h(given.fetch('payee', tx[:payee])) %>" list="review-payees" placeholder="Payee" aria-label="Payee de <%= h(merchant) %>">
-                    <input name="choice[<%= line %>][narration]" value="<%= h(given.fetch('narration', tx[:narration])) %>" placeholder="Narración" aria-label="Narración de <%= h(merchant) %>">
+                    <input name="choice[<%= line %>][narration]" value="<%= h(given.fetch('narration', invoice && tx[:narration].to_s.empty? ? invoice.narration : tx[:narration])) %>" placeholder="Narración" aria-label="Narración de <%= h(merchant) %>">
                     <label><input type="checkbox" name="choice[<%= line %>][rule]" value="1" class="remember"<% if given['rule'] %> checked<% end %>> Regla</label>
                     <button type="button" class="divide">Dividir</button>
                     <%# Shown only while Regla is ticked: the rule applies to every description that starts with it. %>
@@ -130,6 +132,7 @@
                   <template><%= erb :_review_part, layout: false, locals: { line: line, merchant: merchant, account: '', amount: '' } %></template>
                   <%# reports.js shows it while the row has a part, with the subtraction. The server does the real one. %>
                   <p class="rest note" data-whole="<%= h(unclassified&.abs&.to_s('F')) %>" hidden>Cuenta se queda con <data></data> <%= h(tx[:currency]) %></p>
+                  <% if invoice %><p class="invoice"><label><input type="checkbox" name="choice[<%= line %>][cfdi]" value="1"<% if given.empty? || given['cfdi'] %> checked<% end %>> Factura</label> <span><a href="<%= ledger_path("/facturas/#{invoice.uuid}") %>"><%= h(invoice.issuer) %></a><% unless invoice.text.empty? %>: <%= h(invoice.text) %><% end %></span></p><% end %>
                   <%# The guesses that the field does not hold: "Otras" says that the field holds one. %>
                   <% if others.any? %><p class="guesses"><%= others.size < guessed.size ? 'Otras:' : 'Sugeridas:' %> <% others.each do |name| %><button type="button" class="guess" data-account="<%= h(name) %>"><%= h(name) %></button><% end %></p><% end %>
                   <% if error %><span class="status failed"><%= h(error) %></span><% end %>

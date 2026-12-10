@@ -78,6 +78,12 @@ module Frijolero
         reset_cache
       end
 
+      # Adds a line of metadata under the header.
+      def annotate(key, value)
+        @block[:lines].insert(1, %(#{body_indent}#{key}: "#{Quoting.escape(value)}"#{@header.eol}))
+        reset_cache
+      end
+
       private
 
       def body
@@ -114,11 +120,7 @@ module Frijolero
         end
       end
 
-      def record_source_desc(value)
-        return unless value
-
-        @block[:lines].insert(1, %(#{body_indent}source_desc: "#{Quoting.escape(value)}"#{@header.eol}))
-      end
+      def record_source_desc(value) = (annotate('source_desc', value) if value)
 
       def body_indent
         indented = body.find { |line| line.match?(/\A[ \t]+\S/) }

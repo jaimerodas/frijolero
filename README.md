@@ -56,14 +56,21 @@ clic la muestra. En el Diario queda abajo de las cuentas.
 En Ver y en el Diario, la fecha de un movimiento abre esa transacción: su
 payee, su narración y sus cuentas, con la lista de los payees del ledger y la
 de las cuentas abiertas. Si cambias la narración, la original queda en
-`source_desc`. Editar abre el texto Beancount en el editor, para la fecha, los
+`source_desc`. Una transacción puede decir qué factura la explica, con una
+línea `cfdi: "<uuid>"` bajo su encabezado: la página de esa factura liga
+entonces a la transacción. Revisar escribe esa línea, y también la puedes
+escribir a mano. Editar abre el texto Beancount en el editor, para la fecha, los
 montos o una división.
 "Hacer regla" crea una regla desde un movimiento. Mientras queda algo sin
 clasificar, el botón amarillo "Revisar" dice cuántos movimientos faltan y abre
 Revisar: los movimientos sin clasificar en un solo formulario, con su cuenta,
 su payee y su narración. El modelo sugiere tres
 cuentas para cada uno, a partir de los movimientos que ya clasificaste, y la
-primera ya está en el campo. "Guardar" los guarda todos en un solo commit.
+primera ya está en el campo. Si entre tus facturas hay una del mismo monto,
+a no más de tres días del cargo, el movimiento la muestra con lo que dice que
+compraste, y el modelo sugiere la cuenta por eso: así un cargo de Amazon ya
+dice qué fue. Con la casilla "Factura" marcada, guardar liga el movimiento
+con su factura. "Guardar" los guarda todos en un solo commit.
 
 Cada cambio que guardas es un commit y un push, que tarda unos segundos. Para
 hacer varios seguidos, el Diario y Ver tienen el botón "Varios cambios": el

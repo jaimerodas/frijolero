@@ -92,10 +92,11 @@ module Frijolero
       def statement_page(account, period, view:, review: {})
         paths = statement_paths(account, period)
         halt 404, 'No existe ese estado de cuenta' unless File.exist?(paths[:beancount])
+        rows = statement_rows(account, paths)
         erb :statement, locals: {
           account: account, period: period, view: view, periods: Config.statement_periods(account),
-          notice: statement_notice, **statement_text(paths[:beancount]), **statement_rows(account, paths),
-          **review_locals(account, period, view, review)
+          notice: statement_notice, **statement_text(paths[:beancount]), **rows,
+          **review_locals(account, period, view, review, rows[:review_rows].to_a)
         }
       end
 

@@ -8,4 +8,7 @@ Under a transaction are the closest past transactions of this ledger, each with 
 the person chose. When one names the same merchant, its account is the strongest evidence.
 When none does, judge by the merchant's name and the amount.
 
+A transaction can end with "— factura:" and what its invoice says was bought. Then judge by
+what was bought, not by the merchant: one store sells things of many accounts.
+
 Answer once for each transaction of the list, with its number.

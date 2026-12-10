@@ -64,11 +64,12 @@ module Frijolero
     end
 
     # `values` is the form: { line => { 'account', 'payee', 'narration', 'rule', 'pattern', 'parts' } },
-    # where 'parts' is [{ 'account', 'amount' }], what "Dividir" takes out of the row.
+    # where 'parts' is [{ 'account', 'amount' }], what "Dividir" takes out of the row. A row can also
+    # have 'cfdi', the UUID of the tax document to link (CfdiLinks). The caller puts there the one
+    # that the server matched, never a value of the form.
     def apply(values)
       chosen = choose(values)
-      chosen.each(&:write)
-      @divided = chosen.count { |row| row.parts.any? }
+      @chosen = chosen.each(&:write)
       @added.each { |pattern, fields| @rules = RulesText.with_rule(@rules, pattern, fields).first }
       detail_the_rest(chosen.map(&:transaction))
       self
@@ -79,7 +80,8 @@ module Frijolero
     def classified = @open.size - remaining
 
     def counts
-      { classified: classified, rules: @added.size, divided: @divided, remaining: remaining,
+      { classified: classified, rules: @added.size, divided: @chosen.count { |row| row.parts.any? },
+        linked: @chosen.count(&:uuid), remaining: remaining,
         opened: (opened.map(&:first) if opened.any?) }
     end
 
@@ -94,7 +96,7 @@ module Frijolero
       choice = FIELDS.to_h { |name| [name, self.class.collapse(fields[name])] }
       parts = TransactionFields.parts(fields['parts'])
       choice['pattern'] = '' unless fields['rule'] && parts.empty?
-      ReviewRow.new(line.to_s, transaction, choice, parts)
+      ReviewRow.new(line.to_s, transaction, choice, parts, fields['cfdi'])
     end
 
     # The rows that change, and the rules to add in @added; Invalid when a row cannot be saved.

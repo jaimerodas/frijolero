@@ -94,6 +94,19 @@ class SuggestionsTest < Minitest::Test
                  Suggestions.read('AMEX', '2610'))
   end
 
+  # The person looked an Amazon charge up elsewhere. With its invoice, the model can say what it is.
+  def test_a_row_with_an_invoice_is_guessed_by_what_the_invoice_says
+    store_cfdi('ingreso', 'Fecha="2025-03-10' => 'Fecha="2026-10-04', 'Total="1044.00"' => 'Total="205.50"')
+    client = Client.new(answer([1, %w[Expenses:Food:Restaurants]], [2, %w[Expenses:Shopping]]))
+
+    assert_equal 2, Suggestions.new(client).write('AMEX', '2610')
+
+    assert_includes client.calls.first.first,
+                    '2. 2026-10-04 "AMAZON MX*AMAZON RETAIL MEXICO CITY RFCANE140618P37 /REF3Gj2" -205.5 MXN ' \
+                    '— factura: Jabón de manos, 500 ml; Papel, 12 rollos'
+    assert_equal %w[Expenses:Shopping], Suggestions.read('AMEX', '2610').values.last
+  end
+
   # Strict JSON holds the enum, not the count: a row outside the list goes, and each row keeps three once.
   def test_the_answer_keeps_three_accounts_of_the_listed_rows
     client = Client.new(answer([1, %w[Expenses:Shopping Expenses:Shopping Income:Refunds Expenses:Food:Coffee

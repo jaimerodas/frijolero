@@ -1,0 +1,93 @@
+# frozen_string_literal: true
+
+require 'date'
+
+module Frijolero
+  # The tax document that a charge of a statement most likely paid: a received invoice of
+  # the ledger with the same amount and currency, dated up to DAYS days from the charge,
+  # that no transaction of the ledger names yet (CfdiLinks).
+  #
+  # Measured on the real ledger in December 2026, with every received invoice since its
+  # first statement: 219 of 544 paired with one transaction and 7 with more than one. Of
+  # the 131 from Amazon, 106 paired, 80 on the day of the invoice and all within 3 days.
+  # The rest have no charge of that amount: a transfer, or an account that is not here.
+  #
+  # A match is a proposal. Revisar shows it, and the save of a person makes it a link.
+  module CfdiMatch
+    DAYS = 3
+    NARRATION = 80
+    # `text` is what the document says was bought, and `narration` a short form of it.
+    Match = Data.define(:uuid, :issuer, :text, :narration)
+
+    module_function
+
+    # { line => Match } for `rows` (StatementRows). A row with two candidates gets none, and
+    # so does a document that two rows could have paid.
+    # ponytail: "one" is one within these rows. A charge of the same amount in another
+    # statement of those days is not seen; scan the ledger if a wrong link shows up.
+    def of(rows)
+      charges = rows.select { |row| row[:amount]&.negative? }
+      return {} if charges.empty?
+
+      pairs = single(pairs(charges, unlinked(candidates(charges))))
+      texts = texts(pairs.map { |_, doc| doc['uuid'] })
+      pairs.to_h { |row, doc| [row[:line], match(doc, texts)] }
+    end
+
+    def pairs(charges, invoices)
+      charges.flat_map { |row| invoices.select { |doc| pays?(doc, row) }.map { |doc| [row, doc] } }
+    end
+
+    def single(pairs)
+      rows = pairs.map { |row, _| row[:line] }.tally
+      docs = pairs.map { |_, doc| doc['uuid'] }.tally
+      pairs.select { |row, doc| rows[row[:line]] == 1 && docs[doc['uuid']] == 1 }
+    end
+
+    def pays?(doc, row)
+      doc['currency'] == row[:currency] && doc['total'] == (row[:amount].abs * 1_000_000).to_i &&
+        (Date.iso8601(doc['issued_at'][0, 10]) - Date.iso8601(row[:date])).abs <= DAYS
+    end
+
+    # The valid invoices that the ledger received around the dates of the rows.
+    def candidates(rows)
+      dates = rows.map { |row| Date.iso8601(row[:date]) }
+      DB.execute(<<~SQL, Ledger.current.id, (dates.min - DAYS).iso8601, (dates.max + DAYS + 1).iso8601)
+        SELECT uuid, issuer_rfc, issuer_name, issued_at, total, currency FROM cfdis
+        WHERE ledger_id = ? AND direction = 'recibido' AND kind = 'cfdi' AND type = 'I' AND status = 'vigente'
+          AND issued_at >= ? AND issued_at < ?
+      SQL
+    end
+
+    # Without the documents that a transaction of the ledger already names.
+    def unlinked(docs)
+      linked = CfdiLinks.all
+      docs.reject { |doc| linked.key?(doc['uuid']) }
+    end
+
+    # { uuid => the descriptions of its concepts }
+    def texts(uuids)
+      return {} if uuids.empty?
+
+      lines = DB.execute(<<~SQL, Ledger.current.id, *uuids)
+        SELECT uuid, description FROM cfdi_lines
+        WHERE ledger_id = ? AND kind = 'concepto' AND uuid IN (#{uuids.map { '?' }.join(', ')}) ORDER BY position
+      SQL
+      lines.group_by { |line| line['uuid'] }
+           .transform_values { |group| group.filter_map { |line| line['description'] } }
+    end
+
+    def match(doc, texts)
+      descriptions = texts.fetch(doc['uuid'], [])
+      Match.new(uuid: doc['uuid'], issuer: doc['issuer_name'] || doc['issuer_rfc'], text: descriptions.join('; '),
+                narration: narration(descriptions))
+    end
+
+    # The first concept, cut at a word, and how many more the document has.
+    def narration(descriptions)
+      first = descriptions.first.to_s.gsub(/\s+/, ' ').strip
+      first = "#{first[0, NARRATION].sub(/\s+\S*\z/, '')}…" if first.size > NARRATION
+      descriptions.size > 1 ? "#{first} y #{descriptions.size - 1} más" : first
+    end
+  end
+end

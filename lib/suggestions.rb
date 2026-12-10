@@ -83,11 +83,18 @@ module Frijolero
       guesses.size
     end
 
-    # What Revisar shows (one FIXME posting), minus the rows that a rule opts out.
+    # What Revisar shows (one FIXME posting), minus the rows that a rule opts out. A row with a
+    # tax document (CfdiMatch) stays, with what the document says was bought: the person had
+    # to look an Amazon charge up elsewhere, and now its invoice says what it is.
     def open_rows(account, period)
       rules = rules(account)
-      StatementRows.read(Config.statement_path(account, period, 'beancount'), Config.accounts[account])
-                   .select { |row| row[:accounts].count(FIXME) == 1 && !opted_out?(row, rules) }
+      rows = StatementRows.read(Config.statement_path(account, period, 'beancount'), Config.accounts[account])
+                          .select { |row| row[:accounts].count(FIXME) == 1 }
+      invoices = CfdiMatch.of(rows)
+      rows.filter_map do |row|
+        invoice = invoices[row[:line]]
+        invoice ? row.merge(invoice: " — factura: #{invoice.text}") : (row unless opted_out?(row, rules))
+      end
     end
 
     def rules(account)
@@ -125,7 +132,7 @@ module Frijolero
       end.join("\n\n")
     end
 
-    def line(row) = %("#{row[:description]}" #{row[:amount]&.to_s('F')} #{row[:currency]})
+    def line(row) = %("#{row[:description]}" #{row[:amount]&.to_s('F')} #{row[:currency]}#{row[:invoice]})
 
     # A word in every past row weighs 0; a word in one weighs the most.
     def weights(past)

@@ -7,7 +7,7 @@ module Frijolero
   class App
     # What a save did, for its notice: the query parameter of each count, and its noun.
     REVIEW_DONE = { classified: %w[clasificada clasificadas], new_rules: ['regla nueva', 'reglas nuevas'],
-                    divided: %w[dividida divididas] }.freeze
+                    divided: %w[dividida divididas], linked: ['con su factura', 'con su factura'] }.freeze
     STALE_REVIEW = 'El estado de cuenta cambió mientras lo revisabas (una corrida o un pull). ' \
                    'Esto es lo que tiene ahora: elige otra vez.'
 
@@ -44,11 +44,15 @@ module Frijolero
 
       # Revisar's form: what a refused save shows again, the autocomplete and the guesses.
       # The other views read none of it.
-      def review_locals(account, period, view, review)
+      # `rows` are the rows of the form. `invoices` is { line => CfdiMatch::Match }: the tax
+      # document that each row most likely paid.
+      def review_locals(account, period, view, review, rows)
         return {} unless view == :review
 
+        invoices = CfdiMatch.of(rows)
         { review: { error: nil, errors: {}, open: {}, opening: {}, values: {} }.merge(review),
-          accounts: LedgerAccounts.active, payees: LedgerAccounts.payees, **suggest_locals(account, period) }
+          accounts: LedgerAccounts.active, payees: LedgerAccounts.payees, invoices: invoices,
+          **suggest_locals(account, period, rows.select { |row| invoices[row[:line]] }) }
       end
 
       # Under the ledger's lock: { classified:, rules:, remaining:, push: }. The digest is the file
@@ -63,15 +67,26 @@ module Frijolero
         write_review(path, text, review)
         review.counts.merge(push: push_review(label))
       end
-
-      # The form on the statement, with the accounts of "Abrir la cuenta y guardar".
-      def reviewed(path)
-        StatementReview.new(path, rules: rules_content, accounts: LedgerAccounts.active,
-                                  closed: LedgerAccounts.closed, open: asked_to_open).apply(review_values)
-      end
     end
 
     helpers do
+      # The form on the statement, with the accounts of "Abrir la cuenta y guardar".
+      def reviewed(path)
+        StatementReview.new(path, rules: rules_content, accounts: LedgerAccounts.active,
+                                  closed: LedgerAccounts.closed, open: asked_to_open).apply(linked_values(path))
+      end
+
+      # The form, where 'cfdi' is a ticked box, with the UUID that the server matches to that
+      # row in its place: a value of the form never becomes a link.
+      def linked_values(path)
+        invoices = CfdiMatch.of(review_rows(StatementRows.read(path, Config.accounts[params[:account]])))
+        review_values.to_h do |line, fields|
+          next [line, fields] unless fields.is_a?(Hash)
+
+          [line, fields.merge('cfdi' => (invoices[line.to_i]&.uuid if fields['cfdi']))]
+        end
+      end
+
       # The rules file is written after the check passes, so a refused save leaves every file as it was.
       def write_review(path, text, review)
         opening(review.opened) do
@@ -92,11 +107,14 @@ module Frijolero
 
     helpers do
       def review_redirect(account, period, done)
-        query = { classified: done[:classified], new_rules: (done[:rules] if done[:rules].positive?),
-                  divided: (done[:divided] if done[:divided].to_i.positive?),
-                  'opened[]' => done[:opened], push: done[:push] }.compact
         "/accounts/#{Rack::Utils.escape_path(account)}/#{period}#{'/review' if done[:remaining].positive?}?" \
-          "#{Rack::Utils.build_query(query)}"
+          "#{Rack::Utils.build_query(review_query(done))}"
+      end
+
+      def review_query(done)
+        counts = done.slice(:divided, :linked).select { |_, count| count.to_i.positive? }
+        { classified: done[:classified], new_rules: (done[:rules] if done[:rules].positive?), **counts,
+          'opened[]' => done[:opened], push: done[:push] }.compact
       end
 
       def review_notice

@@ -109,13 +109,29 @@ module TestHelpers
   # fresh database. leave_test_ledger undoes it.
   def enter_db_ledger(main_file: 'main.beancount')
     dir = enter_test_ledger(main_file: main_file)
+    add_ledger_row(main_file)
+    dir
+  end
+
+  def add_ledger_row(main_file = 'main.beancount')
     now = Time.now.utc.iso8601
     owner = Frijolero::DB.insert("INSERT INTO users (email, role, status, created_at) VALUES (?, 'admin', 'active', ?)",
                                  'admin@example.com', now)
     Frijolero::DB.execute('INSERT INTO ledgers (id, owner_id, name, main_file, pdf_prefix, created_at) ' \
                           "VALUES ('test', ?, 'Prueba', ?, 'frijolero', ?)", owner, main_file, now)
     Frijolero::Ledger.current = Frijolero::Ledger.find('test')
-    dir
+  end
+
+  CFDI_RFC = 'PEPJ800101AB1'
+
+  # Stores an invented tax document in the test ledger: fixtures/cfdi/<name>.xml with `changes`
+  # ({ text => text }). The ledger gets its row and the RFC of the fixtures when it has none.
+  def store_cfdi(name, changes = {})
+    add_ledger_row unless Frijolero::DB.first("SELECT 1 FROM ledgers WHERE id = 'test'")
+    Frijolero::Ledger.update('test', rfc: CFDI_RFC)
+    Frijolero::Ledger.current = Frijolero::Ledger.find('test')
+    xml = changes.reduce(File.read(fixture_path("cfdi/#{name}.xml"))) { |text, (from, to)| text.sub(from, to) }
+    Frijolero::Cfdis.store(xml, pdfs: Frijolero::LocalPdfs.new(File.join(ENV.fetch('DATA_DIR'), 'pdfs')))
   end
 
   def with_db_ledger(**)

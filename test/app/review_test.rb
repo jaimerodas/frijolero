@@ -135,6 +135,91 @@ class ReviewTest < Minitest::Test
     assert_includes body, 'name="choice[15][pattern]" value="UNITED AIRLINES HOUSTON"'
   end
 
+  # The invoice of the Amazon row: the invented 'ingreso', with the day and the amount of the charge.
+  def amazon_invoice
+    store_cfdi('ingreso', 'Fecha="2025-03-10' => 'Fecha="2026-10-04', 'Total="1044.00"' => 'Total="205.50"')
+  end
+
+  INVOICE = 'aaaaaaaa-0000-4000-8000-000000000001'
+
+  def test_a_row_shows_the_invoice_that_it_paid_and_starts_with_its_narration
+    amazon_invoice
+
+    get '/accounts/AMEX/2610/review', {}, 'SCRIPT_NAME' => LEDGER_ROOT
+
+    assert_includes last_response.body,
+                    '<input type="checkbox" name="choice[5][cfdi]" value="1" checked> Factura</label>'
+    link = %(<a href="#{LEDGER_ROOT}/facturas/#{INVOICE}">TIENDA DE EJEMPLO &amp; HIJOS</a>)
+    assert_includes last_response.body, "#{link}: Jabón de manos, 500 ml; Papel, 12 rollos"
+    assert_includes last_response.body, 'name="choice[5][narration]" value="Jabón de manos, 500 ml y 1 más"'
+    assert_equal 1, last_response.body.scan('[cfdi]').size, 'only the row of that amount'
+    assert_ledger_links(last_response.body)
+  end
+
+  def test_saving_a_row_with_its_invoice_links_it_in_the_ledger
+    amazon_invoice
+
+    save('5' => { 'account' => 'Expenses:Home:Supplies', 'narration' => 'Jabón', 'cfdi' => '1' })
+
+    assert_includes File.read(@path), <<~BEAN
+      2026-10-05 * "Amazon" "Jabón"
+        cfdi: "#{INVOICE}"
+        source_desc: "AMAZON MX*AMAZON RETAIL MEXICO CITY RFCANE140618P37 /REF3Gj2"
+        Liabilities:Amex  -205.50 MXN
+        Expenses:Home:Supplies
+    BEAN
+    assert_includes last_response.headers['Location'], 'linked=1'
+    File.write(File.join(@dir, 'main.beancount'), %(include "accounts/AMEX/AMEX 2610.beancount"\n), mode: 'a')
+    assert_equal({ file: 'accounts/AMEX/AMEX 2610.beancount', line: 5, date: '2026-10-05' },
+                 Frijolero::CfdiLinks.all[INVOICE])
+
+    get '/accounts/AMEX/2610/review'
+
+    refute_includes last_response.body, '[cfdi]', 'a linked document is offered to no other row'
+  end
+
+  def test_the_notice_counts_the_rows_with_their_invoice
+    get '/accounts/AMEX/2610/review?classified=2&linked=1'
+
+    assert_includes last_response.body, '2 clasificadas, 1 con su factura'
+  end
+
+  # Its invoice came after the guesses of the statement, so the row has none.
+  def test_sugerir_cuentas_comes_back_for_a_row_whose_invoice_has_no_guess
+    Frijolero::App.client = Object.new
+    File.write(Frijolero::Suggestions.path('AMEX', '2610').tap { |path| FileUtils.mkdir_p(File.dirname(path)) }, '{}')
+    get '/accounts/AMEX/2610/review'
+
+    refute_includes last_response.body, 'Sugerir cuentas'
+
+    amazon_invoice
+    get '/accounts/AMEX/2610/review'
+
+    assert_includes last_response.body, 'Sugerir cuentas'
+  ensure
+    Frijolero::App.client = nil
+  end
+
+  # The server writes the document that it matched: the form only ticks the box.
+  def test_the_form_cannot_name_another_document_or_link_a_row_without_one
+    amazon_invoice
+
+    save('5' => { 'account' => 'Expenses:Home:Supplies', 'cfdi' => 'bbbbbbbb-0000-4000-8000-000000000099' },
+         '1' => { 'account' => 'Expenses:Utilities:Phone', 'cfdi' => INVOICE })
+
+    assert_equal [%(  cfdi: "#{INVOICE}"\n)], File.readlines(@path).grep(/cfdi/)
+    assert_includes File.read(@path), %(  cfdi: "#{INVOICE}"\n  source_desc: "AMAZON)
+  end
+
+  def test_a_row_whose_box_is_not_ticked_keeps_no_link
+    amazon_invoice
+
+    save('5' => { 'account' => 'Expenses:Home:Supplies' })
+
+    refute_includes File.read(@path), 'cfdi'
+    refute_includes last_response.headers['Location'], 'linked'
+  end
+
   def test_each_payee_field_offers_the_payees_of_the_ledger
     File.write(File.join(@dir, 'main.beancount'), %(include "accounts/AMEX/*.beancount"\n), mode: 'a')
     get '/accounts/AMEX/2610/review'
