@@ -43,7 +43,6 @@
       <dl class="figures">
         <% figures.each do |label, amount| %><div<% if label == 'Neto' %> class="result"<% end %>><dt><%= label %></dt><dd><%= pesos(amount) %></dd></div><% end %>
       </dl>
-      <p class="note">Lo que dicen tus documentos vigentes del año, en pesos. El neto es lo que te llegó: los ingresos menos los impuestos que te retuvieron (ISR e IVA) y las deducciones de nómina (IMSS y otras). Las deducciones personales no se restan: la página no calcula el impuesto. Una factura cuenta en el año de su fecha, un recibo de nómina en el de su pago, y una constancia de retenciones en el ejercicio que declara.</p>
 
       <% unless summary.payroll.empty? %>
         <h2>Sueldos y salarios</h2>
