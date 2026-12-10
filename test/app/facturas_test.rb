@@ -132,6 +132,27 @@ class FacturasTest < Minitest::Test
     refute_includes main, 'interés nominal', 'the note about interest goes with a row of interest'
   end
 
+  def test_the_year_starts_with_its_figures
+    store(*ALL)
+
+    get '/facturas', {}, in_ledger
+
+    assert_equal [['Ingresos', '32,123.24'], ['Impuestos retenidos', '2,002.53'], ['Deducciones de nómina', '400.00'],
+                  ['Neto', '29,720.71'], ['Deducciones personales', '800.00']],
+                 main[%r{<dl class="figures">.*?</dl>}m].scan(%r{<dt>(.*?)</dt><dd>(.*?)</dd>})
+    assert_operator main.index('<dl class="figures">'), :<, main.index('<h2>')
+  end
+
+  # A person with clients and no salary sees no figure of payroll.
+  def test_a_figure_of_zero_deductions_does_not_show
+    store('emitida')
+
+    get '/facturas', {}, in_ledger
+
+    figures = main[%r{<dl class="figures">.*?</dl>}m].scan(%r{<dt>(.*?)</dt>}).flatten
+    assert_equal ['Ingresos', 'Impuestos retenidos', 'Neto'], figures
+  end
+
   # Crowdfunding gives one issuer per project. One row more than the ten would be an
   # "Otros" of one row, so eleven rows show whole.
   def test_a_long_table_shows_its_ten_largest_rows_and_adds_up_the_rest
@@ -152,6 +173,8 @@ class FacturasTest < Minitest::Test
     assert_includes main, %(<tr><th scope="row">#{others}</th>#{sums.map { |label, sum| cell(label, sum) }.join}</tr>)
     assert_includes main, '<tr class="total"><th scope="row">Total</th>' \
                           "#{cell('Documentos', 13)}#{cell('Monto', '1,602.12')}"
+    # The CSS takes the rule from under a total that is the last row.
+    assert_match %r{<tr class="total">(?:(?!</tr>).)*</tr></tbody>}m, main
     assert_ledger_links(last_response.body)
   end
 
@@ -173,6 +196,7 @@ class FacturasTest < Minitest::Test
     get '/facturas', {}, in_ledger
 
     assert_empty main.scan('<h2>')
+    refute_includes main, 'class="figures"'
     assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">lista</a>)
     assert_ledger_links(last_response.body)
   end

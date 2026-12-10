@@ -34,7 +34,16 @@
     <% if summary && summary.to_h.values.all?(&:empty?) %>
       <p>Ningún documento de <%= year %> es un recibo de nómina, una constancia de retenciones, una factura que emitiste o una deducción personal. Todos están en la <a href="<%= h(list_path(year)) %>">lista</a>.</p>
     <% elsif summary %>
-      <p class="note">Lo que dicen tus documentos vigentes del año, en pesos. Una factura cuenta en el año de su fecha, un recibo de nómina en el de su pago, y una constancia de retenciones en el ejercicio que declara. La página no calcula el impuesto.</p>
+      <%
+        totals = summary.totals
+        figures = { 'Ingresos' => totals[:income], 'Impuestos retenidos' => totals[:withheld],
+                    'Deducciones de nómina' => totals[:payroll_deductions].nonzero?, 'Neto' => totals[:net],
+                    'Deducciones personales' => totals[:personal].nonzero? }.compact
+      %>
+      <dl class="figures">
+        <% figures.each do |label, amount| %><div<% if label == 'Neto' %> class="result"<% end %>><dt><%= label %></dt><dd><%= pesos(amount) %></dd></div><% end %>
+      </dl>
+      <p class="note">Lo que dicen tus documentos vigentes del año, en pesos. El neto es lo que te llegó: los ingresos menos los impuestos que te retuvieron (ISR e IVA) y las deducciones de nómina (IMSS y otras). Las deducciones personales no se restan: la página no calcula el impuesto. Una factura cuenta en el año de su fecha, un recibo de nómina en el de su pago, y una constancia de retenciones en el ejercicio que declara.</p>
 
       <% unless summary.payroll.empty? %>
         <h2>Sueldos y salarios</h2>

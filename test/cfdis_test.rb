@@ -128,6 +128,23 @@ class CfdisTest < Minitest::Test
     assert_equal [{ use: 'D01', count: 1, total: pesos(800), cash: pesos(800) }], year.deductions
   end
 
+  # Each figure is a sum of totals of the tables: salary 10,500, retenciones 1,123.24 (the
+  # nominal interest and the rent) and invoices 20,500; ISR 1,900 + 82.82 and IVA 19.71;
+  # IMSS 250 and other payroll deductions 150.
+  def test_the_totals_of_the_year_add_up_the_tables
+    store(*ALL)
+
+    assert_equal({ income: pesos(32_123.24), withheld: pesos(2002.53), payroll_deductions: pesos(400),
+                   net: pesos(29_720.71), personal: pesos(800) }, Cfdis.year('test', 2025).totals)
+  end
+
+  # For a salary, the net is what the employer deposited.
+  def test_the_net_of_a_salary_is_its_deposit
+    store('nomina')
+
+    assert_equal pesos(8200), Cfdis.year('test', 2025).totals[:net]
+  end
+
   def test_a_cancelled_document_counts_in_nothing
     store(*ALL)
     Frijolero::DB.execute("UPDATE cfdis SET status = 'cancelado'")

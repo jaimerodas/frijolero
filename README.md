@@ -93,7 +93,9 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los suben a la app (ver
 [setup.md](docs/setup.md#bajar-tus-facturas-del-sat)). Tiene dos páginas:
 
 - Año fiscal: lo que dicen los documentos de un año, para tu declaración
-  anual. Sueldos por patrón (gravado, exento, ISR retenido, IMSS), intereses y
+  anual. Arriba van las cifras del año: ingresos, impuestos retenidos,
+  deducciones de nómina, el neto que te llegó y tus deducciones personales.
+  Abajo, sueldos por patrón (gravado, exento, ISR retenido, IMSS), intereses y
   otras retenciones por emisor, las facturas que emitiste por cliente, y tus
   deducciones personales por concepto, con lo que pagaste en efectivo. Cada
   tabla aparece solo si ese año tiene documentos de ese tipo, y una tabla

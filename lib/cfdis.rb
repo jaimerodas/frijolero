@@ -15,7 +15,27 @@ module Frijolero
     # What `store` did with a document: `created` is false when the ledger had it already.
     Stored = Data.define(:uuid, :created)
     # The tables of the tax year page, each a list of hashes with symbol keys.
-    Year = Data.define(:payroll, :retentions, :issued, :deductions)
+    Year = Data.define(:payroll, :retentions, :issued, :deductions) do
+      # The figures over the tables, each a sum of their totals. The income is the salary
+      # (taxed and exempt), the amount of each retención (its nominal interest when it
+      # states one) and the invoices before IVA. The net is what reached the person: the
+      # income less the taxes withheld (ISR and IVA) and the payroll deductions (IMSS and
+      # the rest). The personal deductions take nothing away here: the page calculates no tax.
+      def totals
+        withheld = sum(payroll + retentions + issued, :isr, :iva)
+        kept = sum(payroll, :imss, :other)
+        { income: income, withheld: withheld, payroll_deductions: kept, net: income - withheld - kept,
+          personal: sum(deductions, :total) }
+      end
+
+      private
+
+      def income
+        sum(payroll, :taxed, :exempt) + retentions.sum { |row| row[:nominal] || row[:amount] } + sum(issued, :subtotal)
+      end
+
+      def sum(rows, *keys) = rows.sum { |row| keys.sum { |key| row[key].to_i } }
+    end
 
     # The RFC of every foreign party and of "público en general": the name tells them apart.
     GENERIC_RFCS = %w[XEXX010101000 XAXX010101000].freeze
