@@ -328,9 +328,11 @@ llegan los XML.
 bin/cfdi
 ```
 
-Hace cuatro preguntas y revisa cada respuesta en el momento:
+Hace cuatro preguntas y revisa cada respuesta en el momento. En las de sí o no
+y en las listas, Enter toma la opción marcada y las flechas la cambian:
 
-1. La dirección de tu Frijolero.
+1. La dirección de tu Frijolero. Propone la de `config/deploy.yml`, y Enter la
+   acepta.
 2. Tu e.firma. Si está en 1Password, dices una parte del nombre del elemento, y
    `bin/cfdi` encuentra ahí el certificado (.cer), la llave (.key) y la
    contraseña. Si no, das las rutas de los dos archivos, y la contraseña te la
@@ -362,7 +364,11 @@ Con 1Password, lo único que haces es desbloquearlo. Cada corrida:
 2. Presenta una solicitud por cada tipo y muestra cómo va cada una: qué pasa,
    cuánto lleva y cuándo vuelve a consultar. El SAT tarda de segundos a días.
 3. Baja los zips y los guarda en tu carpeta.
-4. Sube cada XML a Frijolero y lista los documentos nuevos.
+4. Sube cada XML a Frijolero, con una barra que dice cuántos van, a qué ritmo y
+   cuánto falta, y lista los documentos nuevos.
+
+Toda la corrida es una sola pantalla que se actualiza en su lugar, con el
+tiempo de cada paso. Si mandas la salida a un archivo, cada paso es una línea.
 
 Puedes detenerlo con Ctrl-C. La siguiente corrida continúa con las solicitudes
 que esperan, no presenta otras, y sube lo que haya quedado sin subir. Si el SAT

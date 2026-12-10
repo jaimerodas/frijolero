@@ -204,7 +204,7 @@ class CliTest < Minitest::Test
     assert_empty @sat.presented, 'the same days are not asked again'
     assert_equal %w[<dos/> <uno/>], @frijolero.sent
     assert_equal 0, cfdi
-    assert_includes @out.string, 'Nada nuevo que subir'
+    assert_includes @out.string, 'nada nuevo que subir'
   end
 
   # What the SAT did give goes to Frijolero, and the exit status says that something is missing.
@@ -222,6 +222,18 @@ class CliTest < Minitest::Test
   def test_a_first_run_with_nobody_to_answer_stops
     assert_equal 130, cfdi(typed: "\n")
     refute_path_exists Settings.path
+  end
+
+  # The address that the first question proposes is the host of the deploy of this repo.
+  def test_the_first_question_proposes_the_host_of_the_deploy
+    deploy = File.join(@home, 'deploy.yml')
+    File.write(deploy, "service: x\nservers:\n  web:\n    hosts:\n      - 10.0.0.1\n" \
+                       "proxy:\n  ssl: true\n\n  host: frijolero.example.com\n  app_port: 9292\n")
+
+    assert_equal 'frijolero.example.com', Setup.host(deploy)
+    assert_nil Setup.host(File.join(@home, 'no-hay.yml'))
+    File.write(deploy, "service: x\nproxy:\n  ssl: true\nother:\n  host: otro.example.com\n")
+    assert_nil Setup.host(deploy)
   end
 
   def test_an_efirma_of_another_ledger_stops_before_the_sat

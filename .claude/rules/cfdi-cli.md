@@ -50,8 +50,16 @@ A run ends with status 0 when everything went, 1 when something failed (also whe
 - `Setup` checks each answer on the spot: it opens the key with the password, and asks Frijolero for the RFC of the token's ledger, which must be the one of the e.firma.
 - A file of an item is read as `op://<vault id>/<item id>/<file id>`. That form was not tried against a real vault: the check of the setup shows the error of `op` when it does not work.
 
-## The screen (`Ui`)
+## The screen (`Ui`, `Prompts`, `Board`)
 
-- The text is Spanish. In a terminal there are colors (not with `NO_COLOR`) and a block of lines that is drawn again in place. Into a file or a pipe, a line of the block goes once per change, with no spinner and no clock.
-- A question with nobody to answer (the input ended) stops the run as Ctrl-C does. An empty answer would make a question that asks again ask forever.
-- Each waiting request says three things: what happens, for how long, and when the next check is. The person asked for this in December 2026: the first script said too little.
+- The text is Spanish, and no gem draws it. The person chose that in December 2026, after a look at the Ruby ports of Charm (lipgloss, bubbletea), cli-ui and the TTY gems: a gem would be the first one of the tool. They are willing to take one when the need is real.
+- A run is one block of lines (`Board`): a title with the time of the run, and a row for each step (the e.firma, Frijolero, each request, the upload). A row that is not finished has a spinner and its own clock at the right edge, and can have lines under it: the countdown to the next check of a request, the pace and the counts of the upload. A finished row that took less than a second has no clock.
+- In a terminal, a thread draws the block again ten times a second (`Ui#live`), so the clocks run while the program waits for 1Password, Frijolero or the SAT. Into a file or a pipe, a row is a line, written once per change, with no spinner, no clock and no bar. The tests read that form.
+- While the block is on the screen, the terminal does not show what the person types, and those keys are thrown away. An Enter would move the block, and it must not answer the next question.
+- Something said (`Ui#say`) ends the block, so the list of the new documents goes under it. `Cli#call` ends the block on each way out (`Ui#release`), so the cursor and the echo come back. A killed process leaves them off.
+- The questions (`Prompts`) follow the forms of Bubble Tea. With a keyboard, yes or no and a list move with the arrows, Enter takes the marked option, and `s`, `n` or a number picks at once. An answered question becomes one line. A check that takes time (`Ui#spin`) has a spinner and a clock, and its line goes when it ends.
+- A question under the block of a run (the password of an e.firma that is not in 1Password) goes off the screen when it is answered, and the block stays whole.
+- Without a keyboard (a pipe, a test), each answer is a line of the input. A question with nobody to answer (the input ended) stops the run as Ctrl-C does. An empty answer would make a question that asks again ask forever.
+- The first question proposes the host of the proxy in `config/deploy.yml` of this copy of the repo (`Setup.host`).
+- Each waiting request says what happens, for how long, and when the next check is. The person asked for this in December 2026: the first script said too little, and the first screen of this tool looked like a script.
+- Checked in a pseudo-terminal with the fakes of the tests: the block, the countdown, the bar, Ctrl-C and the questions with keys. Not checked: how a real terminal draws the characters of the bar and the countdown.

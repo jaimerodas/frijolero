@@ -54,8 +54,9 @@ class DownloadTest < Minitest::Test
   def teardown = FileUtils.rm_rf(@folder)
 
   def run_with(sat)
-    Download.new(sat: sat, requests: Requests.new(@folder), screen: Ui.new(output: @out),
-                 now: -> { @now }, pause: ->(seconds) { @now += seconds }).run(LATEST)
+    board = Board.new(Ui.new(output: @out), 'prueba', now: -> { @now })
+    Download.new(sat: sat, requests: Requests.new(@folder), board: board,
+                 pause: ->(seconds) { @now += seconds }).run(LATEST)
   end
 
   def all_done = { 'recibidos' => [DONE], 'emitidos' => [EMPTY], 'retenciones' => [WORKING, WORKING, EMPTY] }

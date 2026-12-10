@@ -14,8 +14,16 @@ module CfdiCli
   # the SAT that spends nothing: a request for a list (Metadata), which has no limit.
   class Setup
     FOLDER = '~/Documents/Facturas del SAT'
+    DEPLOY = File.expand_path('../config/deploy.yml', __dir__)
     FAILURES = [Efirma::Invalid, OnePassword::Error, Frijolero::Error].freeze
-    TEST = '¿Lo probamos con el SAT? Pide solo una lista de la última semana, y no gasta nada'
+
+    # The host that this copy of the repo deploys to (the proxy of config/deploy.yml): what
+    # the first question proposes.
+    def self.host(deploy = DEPLOY)
+      File.read(deploy)[/^proxy:\n(?:[ \t]+.*\n|\n)*?[ \t]+host:[ \t]*([\w.-]+)/, 1]
+    rescue SystemCallError
+      nil
+    end
 
     # `frijolero` and `sat` make the two clients: the tests give their own.
     def initialize(screen:, one_password: OnePassword.new, frijolero: Frijolero.method(:new), sat: Sat.method(:new))
@@ -33,7 +41,7 @@ module CfdiCli
       settings.folder = folder(settings.folder)
       settings.save
       @ui.report(:ok, 'Listo', "guardé dónde está cada cosa en #{Settings.path}")
-      try_the_sat(efirma) if @ui.yes?(TEST)
+      offer_test(efirma)
       settings
     end
 
@@ -52,7 +60,7 @@ module CfdiCli
 
     def url(known)
       @ui.heading('1 de 4 · Frijolero')
-      answer = @ui.ask('¿En qué dirección está tu Frijolero?', default: known)
+      answer = @ui.ask('¿En qué dirección está tu Frijolero?', default: known || Setup.host)
       return url(known) if answer.empty?
 
       (answer.match?(%r{\Ahttps?://}) ? answer : "https://#{answer}").chomp('/')
@@ -62,7 +70,7 @@ module CfdiCli
       @ui.heading('2 de 4 · Tu e.firma')
       @in_one_password = @ui.yes?('¿La tienes en 1Password?')
       @in_one_password ? picker.pick(settings, Picker::EFIRMA) : files(settings)
-      efirma = vault(settings).efirma
+      efirma = @ui.spin('e.firma', 'abriendo…') { vault(settings).efirma }
       @ui.report(:ok, 'e.firma', "#{efirma.name} · #{efirma.rfc} · vence el #{Ui.day(efirma.expires.to_date)}")
       efirma
     end
@@ -80,7 +88,13 @@ module CfdiCli
       if @in_one_password && @ui.yes?('¿Lo guardaste en 1Password?') then picker.pick(settings, Picker::TOKEN)
       else settings.token = @ui.secret('Pega el token')
       end
-      same_person(@frijolero.call(settings.url, vault(settings).token).latest['rfc'], efirma.rfc)
+      same_person(ledger_of(settings), efirma.rfc)
+    end
+
+    def ledger_of(settings)
+      @ui.spin('Frijolero', 'preguntando de quién es el token…') do
+        @frijolero.call(settings.url, vault(settings).token).latest['rfc']
+      end
     end
 
     def same_person(ledger, efirma)
@@ -97,17 +111,28 @@ module CfdiCli
       File.expand_path(@ui.ask('¿En qué carpeta?', default: known || FOLDER)).tap { |path| FileUtils.mkdir_p(path) }
     end
 
+    def offer_test(efirma)
+      @ui.note('Una prueba con el SAT pide solo una lista de la última semana, y no gasta nada.')
+      try_the_sat(@sat.call(efirma)) if @ui.yes?('¿Lo probamos con el SAT?')
+      @ui.say
+    end
+
     # A request that is like one that the SAT prepares (5005) proves the same as a new one.
-    def try_the_sat(efirma)
-      sat = @sat.call(efirma)
-      sat.sign_in
+    def try_the_sat(sat)
+      @ui.spin('SAT', 'entrando con tu e.firma…') { sat.sign_in }
       @ui.report(:ok, 'SAT', 'aceptó tu e.firma')
-      presented = sat.present('recibidos', Date.today - 7, Date.today - 1, 'Metadata')
+      presented = probe(sat)
       return @ui.report(:ok, 'SAT', 'aceptó una solicitud de prueba') if %w[5000 5005].include?(presented.code)
 
       @ui.report(:no, 'SAT', "no aceptó la solicitud de prueba: #{presented.message} (#{presented.code})")
     rescue Sat::Error => e
       @ui.report(:no, 'SAT', e.message)
+    end
+
+    def probe(sat)
+      @ui.spin('SAT', 'presentando una solicitud de prueba…') do
+        sat.present('recibidos', Date.today - 7, Date.today - 1, 'Metadata')
+      end
     end
 
     # Finds in 1Password where a secret is: the person says a part of the name of the item,
@@ -149,14 +174,16 @@ module CfdiCli
       end
 
       def item_choices
-        found = @one_password.search(@ui.ask('¿Cómo se llama en 1Password? (basta una parte del nombre)'))
-        return @one_password.choices(found.first) if found.size == 1
-        return @one_password.choices(found[@ui.choose('¿Cuál?', found.map { |item| title(item) })]) if found.any?
+        name = @ui.ask('¿Cómo se llama en 1Password? (basta una parte del nombre)')
+        found = @ui.spin('1Password', 'buscando…') { @one_password.search(name) }
+        return fields(found.first) if found.size == 1
+        return fields(found[@ui.choose('¿Cuál?', found.map { |item| title(item) })]) if found.any?
 
         @ui.report(:no, '1Password', 'no hay un elemento con ese nombre')
         item_choices
       end
 
+      def fields(item) = @ui.spin('1Password', 'leyendo qué tiene…') { @one_password.choices(item) }
       def title(item) = "#{item['title']} (#{item.dig('vault', 'name')})"
     end
   end

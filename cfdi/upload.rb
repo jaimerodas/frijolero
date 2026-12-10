@@ -2,11 +2,11 @@
 
 require_relative 'frijolero'
 require_relative 'packages'
-require_relative 'ui'
+require_relative 'board'
 
 module CfdiCli
-  # Sends the XML of zips and folders to Frijolero, one by one, with a bar, and then says
-  # what happened: how many documents are new, and which ones.
+  # Sends the XML of zips and folders to Frijolero, one by one. Its row of the board has a
+  # bar while it goes and the counts at the end. Then `summary` lists the new documents.
   class Upload
     TYPES = { 'I' => 'factura', 'E' => 'nota de crédito', 'P' => 'pago', 'N' => 'nómina', 'T' => 'traslado' }.freeze
     LISTED = 30
@@ -14,9 +14,10 @@ module CfdiCli
 
     Totals = Struct.new(:new, :known, :rejected)
 
-    def initialize(frijolero:, screen:)
+    def initialize(frijolero:, board:)
       @frijolero = frijolero
-      @ui = screen
+      @board = board
+      @ui = board.screen
       @totals = Totals.new([], 0, [])
     end
 
@@ -25,26 +26,36 @@ module CfdiCli
     # Sends every XML of `sources`. Frijolero::Error when Frijolero stops answering: what
     # went before it is in `totals`, and the same sources can go again.
     def send_all(sources)
-      Packages.open(sources) do |files|
-        files.each_with_index do |file, index|
-          progress(index, files.size)
-          count(file, @frijolero.upload(File.binread(file)))
-        end
-        progress(files.size, files.size)
-      end
+      @row = @board.row('Subida', 'abriendo los zips…')
+      @row.extra = -> { [[@pace, counts].compact.join(' · '), @last].compact }
+      Packages.open(sources) { |files| files.each_with_index { |file, index| send_one(file, index, files.size) } }
+      @board.finish(@row, :ok, counts)
+    rescue StandardError
+      @board.finish(@row, :no, counts)
+      raise
     end
 
     def summary
-      @ui.say
-      @ui.say("  #{counts}")
       listing
       totals.rejected.each { |name, reason| @ui.report(:no, 'Rechazada', "#{name}: #{reason}") }
     end
 
     private
 
-    def progress(done, total)
-      @ui.live(["  #{@ui.paint('Subiendo'.ljust(Ui::LABEL + 2), :bold)} #{@ui.bar(done, total)}"], [])
+    def send_one(file, index, total)
+      @row.plain = "#{total} #{total == 1 ? 'documento' : 'documentos'}"
+      @row.text = "#{@ui.bar(index, total)}  #{100 * index / total}% · #{index} de #{total}"
+      @pace = pace(index, total)
+      @board.refresh
+      count(file, @frijolero.upload(File.binread(file)))
+    end
+
+    # 2.4/s · faltan 1:02, from the second second on.
+    def pace(done, total)
+      seconds = @board.now.call - @row.started
+      return unless done.positive? && seconds >= 1
+
+      "#{(done / seconds).round(1)}/s · faltan #{Ui.clock((total - done) * seconds / done)}"
     end
 
     def count(file, sent)
@@ -53,6 +64,14 @@ module CfdiCli
       when :known then totals.known += 1
       else totals.rejected << [File.basename(file), sent.detail['error']]
       end
+      @last = latest(sent.detail)
+    end
+
+    # The document that just went, under the bar.
+    def latest(document)
+      return unless document['nombre']
+
+      @ui.paint("→ #{name(document['nombre'])} · #{type(document)} #{amount(document)}".strip, :dim)
     end
 
     def counts
@@ -66,7 +85,6 @@ module CfdiCli
     # The new documents, the latest first.
     def listing
       rows = newest
-      @ui.say unless rows.empty?
       rows.first(LISTED).each { |document| @ui.say("  #{row(document)}") }
       @ui.note("y #{rows.size - LISTED} más") if rows.size > LISTED
     end

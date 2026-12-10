@@ -2,7 +2,7 @@
 
 require 'date'
 require_relative 'sat'
-require_relative 'ui'
+require_relative 'board'
 
 module CfdiCli
   # The part of a run that talks to the SAT: it presents a request for each kind of
@@ -21,32 +21,42 @@ module CfdiCli
                  '5005' => 'el SAT ya prepara una solicitud igual: corre esto más tarde' }.freeze
     GONE = %i[failed rejected expired].freeze
 
-    Row = Struct.new(:kind, :from, :to, :request, :mark, :text, :checks, :due) do
+    # `every` is the seconds from the last check to the next one, at `due`. `line` is the
+    # row of the board.
+    Row = Struct.new(:kind, :from, :to, :request, :mark, :text, :checks, :due, :every, :line) do
       def waiting? = mark.nil?
     end
 
-    def initialize(sat:, requests:, screen:, now: Time.method(:now), pause: Kernel.method(:sleep))
+    # The clock is the one of the board. `pause` waits: the tests give their own.
+    def initialize(sat:, requests:, board:, pause: Kernel.method(:sleep))
       @sat = sat
       @requests = requests
-      @now = now
+      @display = Display.new(board)
+      @now = board.now
       @pause = pause
-      @board = Board.new(screen, now)
     end
 
     # `latest` is the day of the ledger's latest document of each kind (Frijolero#latest).
     # Gives the rows, each with how it ended. One that ended :ok has zips in Requests#pending.
     def run(latest)
-      @rows = KINDS.map { |kind| Row.new(kind, *period(latest[kind]), nil, nil, 'pidiendo al SAT…', 0, @now.call) }
+      @rows = KINDS.map { |kind| row(kind, latest[kind]) }
       @rows.each do |row|
-        @board.draw(@rows)
         start(row)
+        draw
       end
       wait while @rows.any?(&:waiting?)
-      @board.draw(@rows)
       @rows
     end
 
     private
+
+    def draw = @display.draw(@rows)
+
+    def row(kind, latest)
+      Row.new(kind, *period(latest), nil, nil, 'pidiendo al SAT…', 0, @now.call).tap do |row|
+        row.line = @display.add(row)
+      end
+    end
 
     # From three days before the latest document, or six years back, which is as far as
     # the SAT goes; to yesterday, because today is not over.
@@ -88,7 +98,7 @@ module CfdiCli
 
     def wait
       @rows.select { |row| row.waiting? && row.due <= @now.call }.each { |row| check(row) }
-      @board.draw(@rows)
+      draw
       @pause.call(1) if @rows.any?(&:waiting?)
     end
 
@@ -114,7 +124,7 @@ module CfdiCli
 
     def fetch(row, package)
       row.text = "bajando #{package}"
-      @board.draw(@rows)
+      draw
       @requests.keep(package, @sat.download(row.kind, package))
     end
 
@@ -130,40 +140,56 @@ module CfdiCli
     end
 
     def schedule(row, trouble = nil)
-      row.due = @now.call + (WAITS[row.checks] || LATER)
+      row.every = WAITS[row.checks] || LATER
+      row.due = @now.call + row.every
       row.checks += 1
       row.text = trouble
     end
 
-    # The rows in the terminal: one line each, drawn again every second while one waits.
-    class Board
+    # What the rows say on the board.
+    class Display
       NAMES = { 'recibidos' => 'Recibidas', 'emitidos' => 'Emitidas', 'retenciones' => 'Retenciones' }.freeze
 
-      def initialize(screen, now)
-        @ui = screen
-        @now = now
-        @tick = 0
+      def initialize(board)
+        @board = board
+        @now = board.now
       end
 
+      def add(row) = @board.row(NAMES.fetch(row.kind), said(row))
+
       def draw(rows)
-        @tick += 1
-        @ui.live(rows.map { |row| line(row, row.mark || :spin, row.waiting? ? timed(row) : row.text) },
-                 rows.map { |row| line(row, row.mark || :wait, row.text || 'el SAT la prepara') })
+        rows.each do |row|
+          state(row, row.line)
+          timing(row, row.line)
+        end
+        @board.refresh
       end
 
       private
 
-      def line(row, mark, text)
-        days = @ui.paint("#{Ui.day(row.from)} → #{Ui.day(row.to)}", :dim)
-        @ui.line(mark, NAMES.fetch(row.kind), "#{days}  #{text}", @tick)
+      def state(row, line)
+        line.text = said(row)
+        line.mark = row.mark
+        line.ended ||= @now.call if row.mark
       end
 
-      # What a waiting row says: what happens, for how long, and when the next check is.
-      def timed(row)
-        return row.text unless row.request
+      # The clock of a row counts from when the SAT took its request, also in a later run.
+      def timing(row, line)
+        line.started = Time.iso8601(row.request['at']) if row.request
+        line.extra = (-> { countdown(row) } if row.every)
+      end
 
-        waited = @now.call - Time.iso8601(row.request['at'])
-        [row.text || 'el SAT la prepara', Ui.clock(waited), "consulta en #{Ui.clock(row.due - @now.call)}"].join(' · ')
+      def said(row)
+        days = @board.screen.paint("#{Ui.day(row.from)} → #{Ui.day(row.to)}", :dim)
+        "#{days}  #{row.text || 'el SAT la prepara'}"
+      end
+
+      # Under a waiting row: how much of the wait to the next check is gone, and which
+      # check it is.
+      def countdown(row)
+        left = (row.due - @now.call).clamp(0, row.every)
+        gone = (10 * (1 - (left / row.every))).round
+        "#{'▰' * gone}#{'▱' * (10 - gone)}  consulta #{row.checks} en #{Ui.clock(left)}"
       end
     end
   end
