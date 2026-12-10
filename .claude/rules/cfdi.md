@@ -44,7 +44,7 @@ The path of a document:
   - It takes a CFDI 3.3 or 4.0 and a retención 1.0 or 2.0, by the namespace of the root.
 - The app does not check the SAT's signature. A person can send a document that they made, and it shows only in their own ledger.
 - `ledgers.rfc` says whose documents the ledger takes (the RFC field of `/ledger`). `Cfdis.store` refuses a document where that RFC is not the issuer or the receiver, and a ledger without an RFC refuses every document. The side that the RFC has is the `direction` of the row, so `/ledger/rfc` refuses a change while the ledger has documents.
-- The bucket goes before the rows. A bucket failure leaves no row, so the next push sends the document again. `(ledger_id, uuid)` is the primary key, so two pushes at once write one row.
+- The bucket goes before the rows. A bucket failure leaves no row, so the next push sends the document again. B2 fails an upload now and then (a 500 `InternalError` in the first real push, after 570 documents), so `bin/cfdi-push` sends a document that gets a 502 up to three times before it stops. `(ledger_id, uuid)` is the primary key, so two pushes at once write one row.
 
 ## The rows (`db/7_cfdi.sql`)
 
