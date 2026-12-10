@@ -36,6 +36,7 @@ The page reads the `.beancount` file, not the JSON. The JSON is fixed at job tim
 - A statement with more than one account (a Multi) names the account of each row first, muted, with no amount. So does a row with no posting on the account (`StatementRows.named`).
 - Only a transaction with `source_desc` has the bank's description apart from the headline. It is folded: the headline of such a row is the summary of a `<details class="peek">`, with a ▸ after its words, and the description opens under it, over the postings. The glyph is after the words, not before, so each row starts on the same edge. In 2026, 31 % of the rows of the user's statements have one (40 % on AMEX), and each was one more line. The fold is native: no script, and no memory of what was open.
 - A narration that is still the bank's shows whole in the headline, with its RFC and /REF part small and muted.
+- A row whose transaction names a tax document (`cfdi:`) says "Factura:" under its postings, with a link to each document (see `cfdi.md`).
 - A row with an `Expenses:FIXME` posting says "sin clasificar" on its headline and has one "Hacer regla" inside.
 - An amount has no `+`. The minus sign and the color say which side it is.
 - Revisar keeps its own row, with the bank's description as the headline, because the person classifies from it. A split row there shows each account with what it takes of the row's amount, in the sign of the row (`StatementRows.shares`).

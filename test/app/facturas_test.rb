@@ -368,24 +368,69 @@ class FacturasTest < Minitest::Test
     assert_includes main, '<div><dt>IVA 16%</dt><dd>144.00</dd></div><div><dt>Total</dt><dd>1,044.00</dd></div>'
   end
 
-  # The transaction of the ledger that names the document (CfdiLinks).
-  def test_a_document_links_to_its_transaction_in_the_ledger
+  # The transactions of the ledger that name the document (CfdiLinks), in the order of their dates.
+  def test_a_document_links_to_its_transactions_in_the_ledger
     store('ingreso')
-    dir = Frijolero::Config.ledger_dir
-    FileUtils.mkdir_p(File.join(dir, 'accounts', 'BBVA TDC'))
-    File.write(File.join(dir, 'accounts', 'BBVA TDC', 'BBVA TDC 2503.beancount'), <<~BEAN)
+    write_statement(<<~BEAN)
       2025-03-11 * "Tienda" "Jabón"
         cfdi: "aaaaaaaa-0000-4000-8000-000000000001"
-        Liabilities:BBVA  -1,044.00 MXN
+        Liabilities:BBVA  -1,000.00 MXN
+        Expenses:Home
+
+      2025-03-02 * "ANTICIPO TIENDA"
+        cfdi: "aaaaaaaa-0000-4000-8000-000000000001"
+        Liabilities:BBVA  -44.00 MXN
         Expenses:Home
     BEAN
-    File.write(File.join(dir, 'main.beancount'), %(include "accounts/BBVA TDC/BBVA TDC 2503.beancount"\n))
 
     get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
 
-    file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount#L1"
-    assert_includes main, %(Recibida el 2025-03-10 · <a href="#{file}">En el ledger el 2025-03-11</a>)
+    file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount"
+    assert_includes main, %(<p class="note">En el ledger: <a href="#{file}#L6">2025-03-02 ANTICIPO TIENDA</a> · ) +
+                          %(<a href="#{file}#L1">2025-03-11 Tienda: Jabón</a></p>)
     assert_ledger_links(last_response.body)
+  end
+
+  def test_a_document_that_no_transaction_names_says_nothing_of_the_ledger
+    store('ingreso')
+
+    get '/facturas/aaaaaaaa-0000-4000-8000-000000000001', {}, in_ledger
+
+    refute_includes main, 'En el ledger'
+  end
+
+  # The way from a transaction to its documents: a row of a statement names each one by its
+  # other party. A UUID that the ledger has no document for is text.
+  def test_a_row_of_a_statement_links_to_its_documents
+    store('ingreso')
+    File.write(File.join(Frijolero::Config.ledger_dir, 'config', 'accounts.yaml'),
+               %(BBVA TDC:\n  beancount_account: "Liabilities:BBVA"\n))
+    write_statement(<<~BEAN)
+      2025-03-11 * "Tienda" "Jabón"
+        cfdi: "AAAAAAAA-0000-4000-8000-000000000001 aaaaaaaa-0000-4000-8000-000000000099"
+        Liabilities:BBVA  -1,044.00 MXN
+        Expenses:Home
+
+      2025-03-12 * "Sin factura"
+        Liabilities:BBVA  -1.00 MXN
+        Expenses:Home
+    BEAN
+
+    get '/accounts/BBVA%20TDC/2503', {}, in_ledger
+
+    assert_equal 200, last_response.status
+    link = %(<a href="#{LEDGER_ROOT}/facturas/aaaaaaaa-0000-4000-8000-000000000001">TIENDA DE EJEMPLO &amp; HIJOS</a>)
+    assert_includes main, %(<p class="invoices">Factura: #{link}, aaaaaaaa-0000-4000-8000-000000000099</p>)
+    assert_equal 1, main.scan('class="invoices"').size
+    assert_ledger_links(last_response.body)
+  end
+
+  # One statement of BBVA TDC, which the main file includes.
+  def write_statement(text)
+    dir = Frijolero::Config.ledger_dir
+    FileUtils.mkdir_p(File.join(dir, 'accounts', 'BBVA TDC'))
+    File.write(File.join(dir, 'accounts', 'BBVA TDC', 'BBVA TDC 2503.beancount'), text)
+    File.write(File.join(dir, 'main.beancount'), %(include "accounts/BBVA TDC/BBVA TDC 2503.beancount"\n))
   end
 
   def test_the_list_links_each_document_to_its_page

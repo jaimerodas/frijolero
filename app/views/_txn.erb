@@ -1,7 +1,8 @@
 <%# One transaction, in the journal and on a statement. The headline is the payee and the narration, with the
     amount of the row at the right. Under it: one line per posting, then the bank's description when the
-    headline replaced it. The journal folds them behind the headline. A statement does not (`fold`): its
-    row is a plain block, and only the bank's description folds behind the headline (`peek`), over the postings. %>
+    headline replaced it, then the tax documents that the transaction names (`cfdi`, the line of its file).
+    The journal folds them behind the headline. A statement does not (`fold`): its row is a plain block,
+    and only the bank's description folds behind the headline (`peek`), over the postings. %>
 <% peek = original && !fold %>
 <% box, head = (fold ? 'details' : 'div'), (fold || peek ? 'summary' : 'div') %>
 <li class="txn<%= ' err' if err %>">
@@ -20,6 +21,7 @@
       <% end %>
     </ul>
     <% if original && fold %><p class="original"><%= h(original) %></p><% end %>
+    <% if (invoices = invoice_links(cfdi)) %><p class="invoices"><%= invoices %></p><% end %>
     <% if rule %>
       <form method="post" action="<%= h(rule[:action]) %>">
         <input type="hidden" name="description" value="<%= h(rule[:description]) %>">

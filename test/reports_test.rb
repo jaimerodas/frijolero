@@ -197,7 +197,7 @@ class ReportsTest < Minitest::Test
     seen = journal_bql('', Date.new(2026, 8, 1), Date.new(2026, 8, 31))
 
     assert_includes seen, 'SELECT id, date, flag, payee, narration, filename, lineno, account,'
-    assert_includes seen, "ENTRY_META('source_desc') AS original WHERE"
+    assert_includes seen, "ENTRY_META('source_desc') AS original, ENTRY_META('cfdi') AS cfdi WHERE"
   end
 
   def test_journal_index_text_clause_is_escaped_when_given
@@ -357,6 +357,31 @@ class ReportsTest < Minitest::Test
       rows = Reports.journal('Expenses:Food', Date.new(2026, 8, 1), Date.new(2026, 8, 31), mxn: false)
 
       assert_equal(['UBER EATS HTTPS://HELP.UB', nil], rows.sort_by { |row| row[:date] }.map { |row| row[:original] })
+    end
+  end
+
+  # The tax documents that a transaction names (CfdiLinks), as the file has them.
+  def test_rledger_gives_the_cfdi_line_of_a_transaction
+    with_ledger_dir do |dir|
+      File.write(File.join(dir, 'main.beancount'), <<~BEAN)
+        2026-01-01 open Liabilities:AMEX
+        2026-01-01 open Expenses:Food
+
+        2026-08-01 * "Uber" "Uber Eats"
+          cfdi: "aaaaaaaa-0000-4000-8000-000000000001 aaaaaaaa-0000-4000-8000-000000000002"
+          Liabilities:AMEX  -85.00 MXN
+          Expenses:Food
+
+        2026-08-02 * "OXXO REFORMA"
+          Liabilities:AMEX  -40.00 MXN
+          Expenses:Food
+      BEAN
+      skip 'rledger not installed' unless system("command -v #{Frijolero::Config.rledger} > /dev/null 2>&1")
+
+      rows = Reports.journal('Expenses:Food', Date.new(2026, 8, 1), Date.new(2026, 8, 31), mxn: false)
+
+      assert_equal(['aaaaaaaa-0000-4000-8000-000000000001 aaaaaaaa-0000-4000-8000-000000000002', nil],
+                   rows.sort_by { |row| row[:date] }.map { |row| row[:cfdi] })
     end
   end
 

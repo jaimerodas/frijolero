@@ -40,12 +40,12 @@ module Frijolero
     # the file fails, the page says so and keeps what the row has.
     get '/facturas/:uuid' do
       row = document
-      link = CfdiLinks.all[row['uuid']]
+      links = CfdiLinks.all.fetch(row['uuid'], [])
       detail = CfdiDetail.read(self.class.s3.get(Config.cfdi_key(row['uuid'])))
-      erb :factura, locals: { row: row, detail: detail, link: link }
+      erb :factura, locals: { row: row, detail: detail, links: links }
     rescue S3::Error, CfdiDocument::Invalid
       status 502
-      erb :factura, locals: { row: row, detail: nil, link: link }
+      erb :factura, locals: { row: row, detail: nil, links: links }
     end
 
     # The XML as the SAT gave it: a signed URL of the bucket, or the app's own /pdfs route.
@@ -82,9 +82,8 @@ module Frijolero
       # What bin/cfdi lists of a document that it sent: the day, the other party and the total.
       def document_summary(uuid)
         row = Cfdis.find(Ledger.current.id, uuid)
-        other = row['direction'] == 'emitido' ? 'receiver' : 'issuer'
         { fecha: row['issued_at'][0, 10], clase: row['kind'], tipo: row['type'], direccion: row['direction'],
-          nombre: row["#{other}_name"] || row["#{other}_rfc"], total: format('%.2f', row['total'] / 1_000_000.0),
+          nombre: Cfdis.other_party(row), total: format('%.2f', row['total'] / 1_000_000.0),
           moneda: row['currency'] }
       end
 

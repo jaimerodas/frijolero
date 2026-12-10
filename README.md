@@ -58,8 +58,9 @@ payee, su narración y sus cuentas, con la lista de los payees del ledger y la
 de las cuentas abiertas. Si cambias la narración, la original queda en
 `source_desc`. Una transacción puede decir qué factura la explica, con una
 línea `cfdi: "<uuid>"` bajo su encabezado: la página de esa factura liga
-entonces a la transacción. Revisar escribe esa línea, y también la puedes
-escribir a mano. Editar abre el texto Beancount en el editor, para la fecha, los
+entonces a cada transacción que la nombra, y el renglón de la transacción, en
+Ver y en el Diario, liga a la factura. Revisar escribe esa línea, y también la
+puedes escribir a mano. Editar abre el texto Beancount en el editor, para la fecha, los
 montos o una división.
 "Hacer regla" crea una regla desde un movimiento. Mientras queda algo sin
 clasificar, el botón amarillo "Revisar" dice cuántos movimientos faltan y abre

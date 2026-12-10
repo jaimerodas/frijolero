@@ -37,13 +37,36 @@ class CfdiLinksTest < Minitest::Test
 
   def teardown = leave_test_ledger
 
-  def test_each_document_leads_to_the_transaction_that_names_it
+  def test_each_document_leads_to_the_transactions_that_name_it
     links = Frijolero::CfdiLinks.all
+    amazon = { file: 'accounts/AMEX/AMEX 2610.beancount', line: 5, date: '2026-10-05', text: 'Amazon: Jabón' }
 
-    assert_equal({ file: 'accounts/AMEX/AMEX 2610.beancount', line: 5, date: '2026-10-05' }, links[ONE])
-    assert_equal({ file: 'main.beancount', line: 4, date: '2026-10-21' }, links[TWO])
+    assert_equal [amazon], links[ONE]
+    assert_equal [{ file: 'main.beancount', line: 4, date: '2026-10-21', text: 'Patrón: Finiquito' }], links[TWO]
     assert_equal links[TWO], links[THREE], 'one transaction can name several documents, in any case'
     assert_equal 3, links.size
+  end
+
+  # Two payments of one invoice: each transaction names it, and they come in the order of their dates.
+  def test_a_document_that_two_transactions_name_leads_to_both
+    File.write(File.join(@dir, 'main.beancount'), <<~BEAN, mode: 'a')
+
+      2026-09-30 * "Anticipo"
+        cfdi: "#{ONE} #{ONE}"
+        Assets:Bank  -50.00 MXN
+        Expenses:Home
+    BEAN
+
+    links = Frijolero::CfdiLinks.all[ONE]
+
+    assert_equal(%w[2026-09-30 2026-10-05], links.map { |link| link[:date] })
+    assert_equal 'Anticipo', links.first[:text]
+  end
+
+  def test_the_uuids_of_a_value_are_in_lower_case_and_once_each
+    assert_equal [ONE, TWO], Frijolero::CfdiLinks.uuids("#{ONE.upcase}  #{TWO} #{ONE}")
+    assert_empty Frijolero::CfdiLinks.uuids(nil)
+    assert_empty Frijolero::CfdiLinks.uuids('una factura')
   end
 
   def test_a_ledger_without_a_main_file_has_no_links

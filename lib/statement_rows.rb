@@ -37,9 +37,11 @@ module Frijolero
     def named(source, sources) = (source[:account] unless sources.uniq == [source[:account]])
 
     # The narration counts only when it replaced the bank's description, which is then in source_desc.
+    # `cfdi` is the line that names the tax documents of the transaction (CfdiLinks).
     def header(transaction)
       { flag: transaction.flag, description: transaction.description, payee: transaction.payee,
-        narration: (transaction.narration if transaction.metadata.key?('source_desc')) }
+        narration: (transaction.narration if transaction.metadata.key?('source_desc')),
+        cfdi: transaction.metadata[CfdiLinks::KEY] }
     end
 
     # A posting of the classification with its amount in the ledger's sign: its own, or the

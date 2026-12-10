@@ -477,6 +477,20 @@ class ReportsPageTest < Minitest::Test
     assert_equal 1, body.scan('class="original"').size
   end
 
+  # A transaction that names a tax document shows it under its postings. This ledger has no
+  # such document, so the UUID is text.
+  def test_journal_shows_the_tax_documents_of_a_transaction
+    with_ledger_dir do
+      rows = @reports.journal('', nil, nil)
+      @reports.rows = [rows.first.merge(cfdi: 'AAAAAAAA-0000-4000-8000-000000000009'), rows.last]
+      get '/journal'
+    end
+
+    body = last_response.body
+    assert_includes body, '<p class="invoices">Factura: aaaaaaaa-0000-4000-8000-000000000009</p>'
+    assert_equal 1, body.scan('class="invoices"').size
+  end
+
   # A narration that is still the bank's shows whole, its RFC and /REF part muted. Only a row
   # of a statement file is the bank's: a hand entry with "; " in it stays as it is.
   def test_journal_mutes_the_tail_of_a_bank_narration_only_in_a_statement_file

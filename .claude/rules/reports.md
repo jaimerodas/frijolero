@@ -60,6 +60,7 @@ The journal lists the postings behind a report figure, and every amount on the t
 - The postings inside a row and the balance rows keep the sign of the ledger, and have no color. They are the numbers of the file, and the edit dialog shows the same ones.
 - A row is `_txn.erb`, the same partial as on a statement (see `revisar.md`), with the helpers of `app/rows.rb`. Its postings start with the matched ones, muted: the account of the page, then where the money went.
 - `Reports.journal` also asks for `ENTRY_META('source_desc')`, the bank's description that a rule or an edit keeps when it replaces the narration. The row shows it under the postings. A transaction without it shows no such line, because its narration is that description.
+- It also asks for `ENTRY_META('cfdi')`, the line that names the tax documents of the transaction. The row shows them under the postings (see `cfdi.md`).
 - In a row of a statement file, a narration that is still the bank's shows its RFC and /REF part small and muted (`split_description`). A row of another file shows its narration as it is, because a hand entry can have "; " in it.
 - `?q=` filters on payee or narration. `Reports.bql_text` escapes it and turns `'` into `.`, because a BQL string cannot escape a quote.
 - `Reports.journal_index` gives one light entry for each transaction. The count, the total, the sort and the charts read it. The page then fetches only its 200 transactions, whole, by `id` (`Reports.journal`).

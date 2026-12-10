@@ -5,7 +5,7 @@ module Frijolero
   class App
     # What a row may leave out.
     TXN = { statement: nil, fold: true, err: nil, tail: nil, original: nil, fixme: false, rule: nil,
-            running: nil }.freeze
+            running: nil, cfdi: nil }.freeze
 
     helpers do
       def txn(row) = erb(:_txn, layout: false, locals: TXN.merge(row))
@@ -25,6 +25,17 @@ module Frijolero
       end
 
       def fixme?(accounts) = accounts.include?(BeancountDetailer::FIXME)
+
+      # The tax documents that a transaction names in its `cfdi:` line (CfdiLinks), each as a
+      # link with the name of its other party. A UUID that the ledger has no document for is
+      # text. HTML, or nil for a transaction that names none.
+      def invoice_links(cfdi)
+        links = CfdiLinks.uuids(cfdi).map do |uuid|
+          row = Cfdis.find(Ledger.current.id, uuid)
+          row ? %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(Cfdis.other_party(row))}</a>) : h(uuid)
+        end
+        "Factura: #{links.join(', ')}" unless links.empty?
+      end
     end
 
     helpers do
@@ -32,7 +43,7 @@ module Frijolero
       # account links to its journal. Only a row of a statement file has the bank's narration.
       def journal_txn(txn, period)
         link = journal_statement_link(txn[:file])
-        txn.slice(:date, :file, :line, :flag, :payee, :sum, :running).merge(
+        txn.slice(:date, :file, :line, :flag, :payee, :sum, :running, :cfdi).merge(
           row_text(txn[:narration], txn[:original], raw: !link.nil?), journal_postings(txn[:postings], period),
           statement: link && ledger_path(link), err: row_error(txn[:file], txn[:line])
         )
@@ -55,7 +66,7 @@ module Frijolero
       # the action and the `back` of "Hacer regla", for a row with no account yet.
       def statement_txn(row, file, rule)
         fixme = fixme?(row[:accounts])
-        row.slice(:date, :line, :flag, :payee).merge(
+        row.slice(:date, :line, :flag, :payee, :cfdi).merge(
           row_text(row[:narration] || row[:description], (row[:description] if row[:narration]), raw: true),
           file: file, fold: false, fixme: fixme, sum: { row[:currency] => row[:amount] }.compact,
           rule: (row.slice(:description, :amount).merge(rule) if fixme), postings: statement_postings(row)

@@ -170,7 +170,7 @@ class ReviewTest < Minitest::Test
     BEAN
     assert_includes last_response.headers['Location'], 'linked=1'
     File.write(File.join(@dir, 'main.beancount'), %(include "accounts/AMEX/AMEX 2610.beancount"\n), mode: 'a')
-    assert_equal({ file: 'accounts/AMEX/AMEX 2610.beancount', line: 5, date: '2026-10-05' },
+    assert_equal([{ file: 'accounts/AMEX/AMEX 2610.beancount', line: 5, date: '2026-10-05', text: 'Amazon: Jabón' }],
                  Frijolero::CfdiLinks.all[INVOICE])
 
     get '/accounts/AMEX/2610/review'

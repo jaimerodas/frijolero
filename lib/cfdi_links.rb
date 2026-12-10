@@ -8,33 +8,45 @@ module Frijolero
   #
   # The ledger is the only place that keeps the link. So a link that a person types by
   # hand counts the same as one that Revisar writes, and a pull or a hand edit cannot
-  # leave a second store behind. The way back, from a document to its transaction, is a
-  # scan of the ledger's files.
+  # leave a second store behind. The way back, from a document to its transactions, is a
+  # scan of the ledger's files: two transactions can name one document, as two payments do.
   module CfdiLinks
     KEY = 'cfdi'
     HEADER = /\A(\d{4}-\d\d-\d\d)\s+(?:[*!]|txn)/
     LINK = /\A\s+#{KEY}:\s*"([^"]*)"/
     UUID = /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/
 
-    # { uuid => { file:, line:, date: } }: the transaction that names each document, with its
-    # file as /files/ takes it. A ledger that LedgerFiles refuses has no links.
+    # { uuid => [{ file:, line:, date:, text: }] }: the transactions that name each document,
+    # the earliest first. `file` is as /files/ takes it, `line` is the header, and `text` is
+    # its payee and narration. A ledger that LedgerFiles refuses has no links.
     def self.all
-      LedgerFiles.all.each_with_object({}) { |path, links| scan(path, links) }
+      pairs = LedgerFiles.all.flat_map { |path| scan(path) }
+      pairs.sort_by { |_, link| link.values_at(:date, :file, :line) }
+           .group_by(&:first).transform_values { |group| group.map(&:last) }
     rescue LedgerFiles::Unsafe
       {}
     end
 
-    def self.scan(path, links)
+    # The UUIDs of the value of a `cfdi:` line, in lower case and once each.
+    def self.uuids(value) = value.to_s.downcase.scan(UUID).uniq
+
+    # [[uuid, link]] of one file.
+    def self.scan(path)
       text = File.read(path)
-      return unless text.include?("#{KEY}:")
+      return [] unless text.include?("#{KEY}:")
 
       header = nil
-      text.each_line.with_index(1) do |line, number|
-        if (date = line[HEADER, 1]) then header = { file: Reports.ledger_file(path), line: number, date: date }
-        elsif header && (uuids = line[LINK, 1]) then uuids.downcase.scan(UUID) { |uuid| links[uuid] ||= header }
-        end
+      text.each_line.with_index(1).flat_map do |line, number|
+        header = link(path, line, number) if line.match?(HEADER)
+        header ? uuids(line[LINK, 1]).map { |uuid| [uuid, header] } : []
       end
     end
-    private_class_method :scan
+
+    def self.link(path, line, number)
+      header = Beancount::Header.parse(line)
+      { file: Reports.ledger_file(path), line: number, date: line[HEADER, 1],
+        text: [header&.payee, header&.narration].compact.join(': ') }
+    end
+    private_class_method :scan, :link
   end
 end

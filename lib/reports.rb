@@ -114,7 +114,7 @@ module Frijolero
     # prefix filter runs in Ruby once the rows are grouped.
     def journal_query(from, to, mxn:)
       "SELECT id, date, flag, payee, narration, filename, lineno, account, #{journal_amount(to, mxn)} AS amount, " \
-        "ENTRY_META('source_desc') AS original WHERE #{journal_where(from, to, nil)}"
+        "ENTRY_META('source_desc') AS original, ENTRY_META('cfdi') AS cfdi WHERE #{journal_where(from, to, nil)}"
     end
 
     def journal_amount(to, mxn) = mxn ? "CONVERT(position, 'MXN', #{to.iso8601})" : 'position'
@@ -128,10 +128,11 @@ module Frijolero
     # A journal row in column order (`table` flattens either shape).
     # `lineno` is the posting's line; LedgerEdit walks back from it to the header.
     # `original` is the bank's description, which a rule or an edit that replaces the narration keeps.
+    # `cfdi` is the line that names the tax documents of the transaction (CfdiLinks).
     def journal_row(row)
-      id, date, flag, payee, narration, file, line, account, amount_value, original = row
+      id, date, flag, payee, narration, file, line, account, amount_value, original, cfdi = row
       { id: id, date: Date.iso8601(date), flag: flag, payee: payee, narration: narration, original: original,
-        file: ledger_file(file), line: line, account: account, amount: amount(amount_value) }
+        cfdi: cfdi, file: ledger_file(file), line: line, account: account, amount: amount(amount_value) }
     end
 
     # {currency => BigDecimal} from a position ({units: ...}) or a CONVERT amount.
@@ -149,7 +150,7 @@ module Frijolero
       return nil unless prefix.empty? || postings.any? { |p| p[:matched] }
 
       matched, unmatched = postings.partition { |p| p[:matched] }
-      rows.first.slice(:id, :date, :flag, :payee, :narration, :original, :file, :line)
+      rows.first.slice(:id, :date, :flag, :payee, :narration, :original, :cfdi, :file, :line)
           .merge(postings: matched + unmatched)
     end
 

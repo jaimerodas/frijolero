@@ -64,6 +64,12 @@ module Frijolero
 
       def find(ledger_id, uuid) = DB.first('SELECT * FROM cfdis WHERE ledger_id = ? AND uuid = ?', ledger_id, uuid.to_s)
 
+      # Who a document is from, for the person: its client when they issued it, else its issuer.
+      def other_party(row)
+        side = row['direction'] == 'emitido' ? 'receiver' : 'issuer'
+        row["#{side}_name"] || row["#{side}_rfc"]
+      end
+
       # The tax years that have a document, the latest first.
       def years(ledger_id)
         DB.execute('SELECT DISTINCT year FROM cfdis WHERE ledger_id = ? ORDER BY year DESC', ledger_id)
