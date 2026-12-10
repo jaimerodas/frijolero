@@ -5,4 +5,6 @@
 /.kamal/
 /docs/
 /test/
+/cfdi/
+/bin/cfdi*
 /.DS_Store

@@ -95,8 +95,8 @@ Claude puede leer el ledger y contestar preguntas sobre tu dinero, por ejemplo
 en qué se fue el mes (ver [setup.md](docs/setup.md#preguntarle-a-claude)).
 
 **Facturas** guarda tus CFDI: las facturas que emitiste y recibiste, tus
-recibos de nómina y tus constancias de retenciones. Dos scripts los bajan del
-SAT con tu e.firma, que nunca sale de tu computadora, y los suben a la app (ver
+recibos de nómina y tus constancias de retenciones. `bin/cfdi` los baja del
+SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
 [setup.md](docs/setup.md#bajar-tus-facturas-del-sat)). Tiene dos páginas:
 
 - Año fiscal: lo que dicen los documentos de un año, para tu declaración

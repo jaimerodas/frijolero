@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Baja tus CFDI del SAT, con tu e.firma, y los sube a Frijolero. Corre en tu computadora:
+# la e.firma no sale de ella. Sin argumentos hace todo; la primera vez pregunta dónde está
+# cada cosa. `bin/cfdi ayuda` dice el resto. Pide Ruby 3.2 o más nuevo, sin gemas.
+
+abort 'bin/cfdi pide Ruby 3.2 o más nuevo' if Gem::Version.new(RUBY_VERSION) < Gem::Version.new('3.2')
+
+require_relative '../cfdi/cli'
+
+exit CfdiCli::Cli.new.call(ARGV)

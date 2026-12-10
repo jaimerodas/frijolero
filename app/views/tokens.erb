@@ -8,7 +8,7 @@
   <main>
     <p class="meta"><a href="<%= ledger_path('/ledger') %>">Configuración</a></p>
     <h1>Tokens de la API</h1>
-    <p class="note">Un token abre una sola cosa de este ledger. Con uno para subir, el atajo de iOS manda PDF a la Bandeja. Con uno para leer, Claude consulta tus cuentas y tus movimientos, y no cambia nada. Con uno para subir facturas, <code>bin/cfdi-push</code> manda los XML de tus CFDI a Facturas.</p>
+    <p class="note">Un token abre una sola cosa de este ledger. Con uno para subir, el atajo de iOS manda PDF a la Bandeja. Con uno para leer, Claude consulta tus cuentas y tus movimientos, y no cambia nada. Con uno para subir facturas, <code>bin/cfdi</code> baja tus CFDI del SAT en tu computadora y los manda a Facturas.</p>
 
     <% if new_token %>
       <div class="notice" role="status">
@@ -18,7 +18,7 @@
         <% if new_scope == 'read' %>
           <p>En Claude, agrega un conector personalizado con la URL <code><%= h(ENV.fetch('APP_URL', '')) %>/api/mcp</code>. Elige entrar con una clave de API, pega el token y mándalo como <code>Authorization: Bearer</code>.</p>
         <% elsif new_scope == 'cfdi' %>
-          <p>En tu computadora, <code>bin/cfdi-push <%= h(ENV.fetch('APP_URL', '')) %></code> y la carpeta o el zip con los XML. El token va en la variable <code>FRIJOLERO_TOKEN</code>.</p>
+          <p>En tu computadora, corre <code>bin/cfdi</code>: la primera vez pregunta por este token y por tu e.firma, que no sale de ahí.</p>
         <% else %>
           <p>En el atajo, la acción "Obtener contenido de URL" hace un <code>POST</code> a <code><%= h(ENV.fetch('APP_URL', '')) %>/api/upload</code>, con el header <code>Authorization</code> igual a <code>Bearer</code>, un espacio y el token. El PDF va en un campo de archivo llamado <code>pdf</code>.</p>
         <% end %>

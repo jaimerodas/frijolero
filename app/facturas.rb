@@ -54,14 +54,14 @@ module Frijolero
     end
 
     # One XML in the body: a CFDI or a CFDI de retenciones of the RFC of the token's ledger
-    # (bin/cfdi-push). 201 for a new document and 200 for one that the ledger had. As in
-    # /api/upload, every answer is JSON.
+    # (bin/cfdi). 201 for a new document and 200 for one that the ledger had, with what
+    # bin/cfdi lists of it. As in /api/upload, every answer is JSON.
     post '/api/cfdi' do
       api_scope 'cfdi'
       content_type :json
       stored = Cfdis.store(request.body.read(CfdiDocument::MAX_BYTES + 1).to_s, pdfs: self.class.s3)
       status stored.created ? 201 : 200
-      JSON.generate(uuid: stored.uuid, nueva: stored.created)
+      JSON.generate(uuid: stored.uuid, nueva: stored.created, **document_summary(stored.uuid))
     rescue CfdiDocument::Invalid => e
       status 422
       JSON.generate(error: e.message)
@@ -70,7 +70,24 @@ module Frijolero
       JSON.generate(error: e.message)
     end
 
+    # What bin/cfdi needs to know what to ask the SAT for: the RFC of the ledger and the day
+    # of its latest document of each kind (Cfdis.latest). It is all that a `cfdi` token reads.
+    get '/api/cfdi' do
+      api_scope 'cfdi'
+      content_type :json
+      JSON.generate(rfc: Ledger.current.rfc, **Cfdis.latest(Ledger.current.id))
+    end
+
     helpers do
+      # What bin/cfdi lists of a document that it sent: the day, the other party and the total.
+      def document_summary(uuid)
+        row = Cfdis.find(Ledger.current.id, uuid)
+        other = row['direction'] == 'emitido' ? 'receiver' : 'issuer'
+        { fecha: row['issued_at'][0, 10], clase: row['kind'], tipo: row['type'], direccion: row['direction'],
+          nombre: row["#{other}_name"] || row["#{other}_rfc"], total: format('%.2f', row['total'] / 1_000_000.0),
+          moneda: row['currency'] }
+      end
+
       # The row of the document of the URL, which must be one of the current ledger. Nothing
       # reads the bucket before this.
       def document

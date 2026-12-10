@@ -303,57 +303,84 @@ privacidad de tu cuenta de Claude.
 
 Facturas muestra tus CFDI: las facturas que emitiste y recibiste, tus recibos
 de nómina y tus constancias de retenciones (intereses, dividendos). El SAT los
-entrega con su servicio de Descarga Masiva, que pide tu e.firma. Por eso hay dos
-pasos, y los dos corren en tu computadora:
+entrega con su servicio de Descarga Masiva, que pide tu e.firma. Por eso
+`bin/cfdi` corre en tu computadora: baja los documentos del SAT y los sube a
+Frijolero.
 
-- `bin/cfdi-fetch` pide los documentos al SAT y guarda los zips. Usa tu e.firma
-  y nunca habla con Frijolero.
-- `bin/cfdi-push` sube los zips a Frijolero. Usa un token y nunca ve tu e.firma.
-
-La app no guarda tu e.firma ni su contraseña, y no las recibe.
+La app no guarda tu e.firma ni su contraseña, y no las recibe. A Frijolero solo
+llegan los XML.
 
 ### Antes de empezar
 
 1. En Configuración, escribe tu RFC. El ledger solo acepta los documentos que
    ese RFC emitió o recibió. Con facturas guardadas, el RFC ya no se puede
    cambiar.
-2. En "Tokens de la API", crea un token que sirve para "Subir facturas", y
-   cópialo. Ese token no lee nada y no sube estados de cuenta.
-3. Instala [uv](https://docs.astral.sh/uv/), que corre `bin/cfdi-fetch` con su
-   biblioteca, [satcfdi](https://github.com/SAT-CFDI/python-satcfdi).
+2. En "Tokens de la API", crea un token que sirve para "Subir facturas". Ese
+   token sube facturas y lee una sola cosa: la fecha de tu última factura. No
+   sube estados de cuenta.
+3. Ten Ruby 3.2 o más nuevo. `bin/cfdi` no usa gemas.
+4. Si guardas tu e.firma en 1Password, instala su
+   [línea de comandos](https://developer.1password.com/docs/cli) (`op`).
 
-### Pedir los documentos
-
-```bash
-bin/cfdi-fetch mi.cer mi.key ~/cfdi                  # la lista (Metadata) de emitidos y recibidos
-bin/cfdi-fetch mi.cer mi.key ~/cfdi CFDI             # los XML de emitidos y recibidos
-bin/cfdi-fetch mi.cer mi.key ~/cfdi retenciones CFDI # los XML de las constancias de retenciones
-```
-
-El script pide la contraseña de la e.firma en la terminal y no la guarda. Sin
-fechas, pide los últimos seis años, que es lo más que el SAT entrega. Para otro
-periodo, agrega las dos fechas al final: `2026-01-01 2026-12-31`.
-
-El SAT tarda en preparar una solicitud, de minutos a días. El script guarda el
-id de cada solicitud en la carpeta, consulta cada cinco minutos y baja los zips
-cuando están listos. Puedes detenerlo con Ctrl-C: la siguiente corrida continúa
-con las solicitudes que esperan y no presenta otras.
-
-**El SAT entrega los XML de un periodo dos veces, y nunca más.** Guarda los
-zips. Para probar, pide primero Metadata, que no tiene ese límite. El servicio
-no entrega los PDF.
-
-### Subirlos
+### La primera vez
 
 ```bash
-FRIJOLERO_TOKEN=<token> bin/cfdi-push https://<tu host> ~/cfdi/*.zip
+bin/cfdi
 ```
 
-`bin/cfdi-push` corre con el Ruby del sistema y acepta zips y carpetas con
-`.xml`. La primera vez tarda varios minutos, y dice por cuál va cada 100
-documentos. Al final dice cuántos documentos son nuevos, cuántos ya estaban y
-cuántos rechazó la app, con la razón de cada uno. Un documento que ya está no
-cambia nada, así que puedes subir la misma carpeta otra vez.
+Hace cuatro preguntas y revisa cada respuesta en el momento:
+
+1. La dirección de tu Frijolero.
+2. Tu e.firma. Si está en 1Password, dices una parte del nombre del elemento, y
+   `bin/cfdi` encuentra ahí el certificado (.cer), la llave (.key) y la
+   contraseña. Si no, das las rutas de los dos archivos, y la contraseña te la
+   pide en cada corrida. Luego abre la llave, para confirmar que todo coincide.
+3. El token de Frijolero: su lugar en 1Password, o el token mismo. Revisa que
+   el ledger del token sea el de tu RFC.
+4. La carpeta donde se guardan los zips del SAT.
+
+Las respuestas quedan en `~/.config/frijolero/cfdi.json`. Ahí no está tu
+e.firma ni su contraseña: solo las rutas o los lugares de 1Password. Un token
+que no está en 1Password sí queda en ese archivo, que solo tú puedes leer.
+
+Al final ofrece una prueba con el SAT: pide la lista (Metadata) de la última
+semana, que no gasta nada. `bin/cfdi configurar` hace las preguntas otra vez.
+
+### Cada semana
+
+```bash
+bin/cfdi
+```
+
+Con 1Password, lo único que haces es desbloquearlo. Cada corrida:
+
+1. Pregunta a Frijolero la fecha de tu última factura recibida, emitida y
+   constancia de retenciones. Pide al SAT desde tres días antes de esa fecha,
+   porque una factura puede timbrarse hasta 72 horas después, y hasta ayer. Si
+   el ledger no tiene documentos, pide seis años, que es lo más que el SAT
+   entrega.
+2. Presenta una solicitud por cada tipo y muestra cómo va cada una: qué pasa,
+   cuánto lleva y cuándo vuelve a consultar. El SAT tarda de segundos a días.
+3. Baja los zips y los guarda en tu carpeta.
+4. Sube cada XML a Frijolero y lista los documentos nuevos.
+
+Puedes detenerlo con Ctrl-C. La siguiente corrida continúa con las solicitudes
+que esperan, no presenta otras, y sube lo que haya quedado sin subir. Si el SAT
+tardó más de un minuto, macOS te avisa cuando termina.
+
+**El SAT entrega los XML de las mismas fechas dos veces, y nunca más.** Por eso
+`bin/cfdi` guarda los zips, no pide dos veces las mismas fechas y no vuelve a
+bajar un zip que ya tiene. El servicio no entrega los PDF.
+
+### Subir XML que ya tienes
+
+```bash
+bin/cfdi subir ~/cfdi/*.zip una-carpeta
+```
+
+Acepta zips y carpetas con `.xml`. Al final dice cuántos documentos son nuevos,
+cuántos ya estaban y cuántos rechazó la app, con la razón de cada uno. Un
+documento que ya está no cambia nada, así que puedes subir lo mismo otra vez.
 
 La app guarda el XML de cada documento en el bucket, junto a los PDF, y en su
 base de datos lo que usa la página: las partes, las fechas, los importes, los
@@ -361,8 +388,10 @@ impuestos retenidos y cada concepto. Un recibo de nómina cuenta en el año de s
 fecha de pago, y una constancia de retenciones en el ejercicio que declara.
 
 Lo que falta: la app todavía no sabe si un documento se canceló después de
-subirlo, no hace el PDF de una factura y no liga las facturas con los
-movimientos del ledger.
+subirlo, y no hace el PDF de una factura.
+
+`bin/cfdi-fetch` es el script anterior, en Python. Sigue aquí hasta que
+`bin/cfdi` haya hecho una corrida real.
 
 ## Una corrida que falla
 

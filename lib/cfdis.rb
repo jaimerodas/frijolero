@@ -70,6 +70,16 @@ module Frijolero
           .map { |row| row['year'] }
       end
 
+      # The day of the latest document of each request that bin/cfdi presents to the SAT: the
+      # received and the issued CFDI, and the retenciones. nil for one with no document.
+      def latest(ledger_id)
+        rows = DB.execute('SELECT kind, direction, MAX(issued_at) AS day FROM cfdis WHERE ledger_id = ? ' \
+                          'GROUP BY kind, direction', ledger_id)
+        days = rows.to_h { |row| [row.values_at('kind', 'direction'), row['day'][0, 10]] }
+        { recibidos: days[%w[cfdi recibido]], emitidos: days[%w[cfdi emitido]],
+          retenciones: days[%w[retencion recibido]] }
+      end
+
       # The documents of one tax year, the latest first. The filters: `direction`, `type` (a
       # key of TYPES), `use` (a UsoCFDI) and `query` (a part of the RFC or the name of
       # either party).

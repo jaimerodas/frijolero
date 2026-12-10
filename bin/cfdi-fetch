@@ -25,7 +25,8 @@ pide sin decir más, es la lista de los documentos, con los cancelados.
 Con la palabra retenciones pide al otro servicio, el de los CFDI de retenciones
 (intereses, dividendos), y solo los recibidos.
 
-Los zips suben a Frijolero con bin/cfdi-push.
+Este es el script anterior: bin/cfdi hace lo mismo y sube los documentos. Los zips de
+este suben a Frijolero con `bin/cfdi subir`.
 """
 import base64
 import getpass

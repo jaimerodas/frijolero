@@ -15,7 +15,7 @@ The flow:
 
 Claude can also read a ledger, through the MCP server at `/api/mcp`.
 
-A ledger also keeps the person's tax documents (CFDI), which two scripts bring from the SAT. Facturas shows them by tax year. They do not touch the ledger repo.
+A ledger also keeps the person's tax documents (CFDI), which `bin/cfdi` brings from the SAT, on the person's laptop. Facturas shows them by tax year. They do not touch the ledger repo.
 
 The ledger is a separate git repo. The PDFs live in an S3-compatible bucket, or on disk when no bucket is set. The user docs are in Spanish: `README.md`, `docs/setup.md`, `docs/ledger.md` and `docs/rules.md`.
 
@@ -53,7 +53,8 @@ lib/          the pipeline, with no Sinatra; lib/frijolero.rb requires the rest
 prompts/      one directory per prompt type: spec.json, instructions.txt, schema.json
 db/           the SQLite schema, one <n>_*.sql per version
 templates/    ledger/, the seed that bin/new-ledger copies
-bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host, cfdi-fetch, cfdi-push
+bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host, cfdi (and cfdi-fetch, the old way)
+cfdi/         the code of bin/cfdi, which runs on a laptop with an e.firma: not part of the app, and not in the image
 config/       deploy.yml, puma.rb
 test/         mirrors app/ and lib/; fixtures/ holds sample statements and prompts
 ```
@@ -134,7 +135,8 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
-| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks` and `CfdiMatch` (the `cfdi:` line that links a transaction to its document), `bin/cfdi-fetch` and `bin/cfdi-push` |
+| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks` and `CfdiMatch` (the `cfdi:` line that links a transaction to its document) |
+| `cfdi-cli.md` | `bin/cfdi` and `cfdi/`: the SAT's service and its limits, the signed messages, the settings and 1Password, the screen |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
 | `operations.md` | Environment variables, Operations: deploy, secrets, memory, image, backups, bucket rules |

@@ -74,7 +74,7 @@ class ApiTokensPageTest < Minitest::Test
 
     raw = last_response.body[/value="([A-Za-z0-9_-]{43,})"/, 1]
     assert_equal %w[test cfdi], Tokens.find(raw)
-    assert_includes last_response.body, 'bin/cfdi-push https://frijolero.test'
+    assert_includes last_response.body, 'corre <code>bin/cfdi</code>'
     refute_includes last_response.body, '/api/upload'
     assert_includes last_response.body, '<td data-label="Sirve para">Subir facturas</td>'
   end

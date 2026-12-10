@@ -44,14 +44,44 @@ class FacturasTest < Minitest::Test
     JSON.parse(last_response.body)
   end
 
+  # The answer has what bin/cfdi lists of the document: its day, the other party and its total.
   def test_the_api_takes_a_document_once
-    assert_equal({ 'uuid' => 'aaaaaaaa-0000-4000-8000-000000000004', 'nueva' => true }, send_xml(xml('nomina')))
+    payroll = { 'uuid' => 'aaaaaaaa-0000-4000-8000-000000000004', 'fecha' => '2026-01-02', 'clase' => 'cfdi',
+                'tipo' => 'N', 'direccion' => 'recibido', 'nombre' => 'PATRON DE EJEMPLO', 'total' => '8200.00',
+                'moneda' => 'MXN' }
+
+    assert_equal payroll.merge('nueva' => true), send_xml(xml('nomina'))
     assert_equal 201, last_response.status
     assert_equal 'application/json', last_response.content_type
 
-    assert_equal({ 'uuid' => 'aaaaaaaa-0000-4000-8000-000000000004', 'nueva' => false }, send_xml(xml('nomina')))
+    assert_equal payroll.merge('nueva' => false), send_xml(xml('nomina'))
     assert_equal 200, last_response.status
     assert_equal [2025], Frijolero::Cfdis.years('test')
+    assert_equal 'Acme, Inc.', send_xml(xml('emitida'))['nombre'], 'the client of an issued one'
+  end
+
+  # What bin/cfdi asks before it goes to the SAT: whose documents the ledger takes, and the
+  # day of the latest one of each request that it presents.
+  def test_the_api_says_the_day_of_the_latest_document_of_each_kind
+    get '/api/cfdi', {}, 'frijolero.api_scope' => 'cfdi'
+
+    assert_equal({ 'rfc' => RFC, 'recibidos' => nil, 'emitidos' => nil, 'retenciones' => nil },
+                 JSON.parse(last_response.body))
+
+    store(*ALL)
+    get '/api/cfdi', {}, 'frijolero.api_scope' => 'cfdi'
+
+    assert_equal 'application/json', last_response.content_type
+    assert_equal({ 'rfc' => RFC, 'recibidos' => '2026-01-02', 'emitidos' => '2025-04-01',
+                   'retenciones' => '2026-02-17' }, JSON.parse(last_response.body))
+  end
+
+  def test_the_dates_need_a_token_of_the_scope_too
+    %w[upload read].each do |scope|
+      get '/api/cfdi', {}, 'frijolero.api_scope' => scope
+
+      assert_equal 401, last_response.status
+    end
   end
 
   # A token that uploads statements or reads the ledger writes no document.
@@ -87,7 +117,7 @@ class FacturasTest < Minitest::Test
     get '/facturas', {}, in_ledger
 
     assert_equal 200, last_response.status
-    assert_includes main, 'bin/cfdi-push'
+    assert_includes main, '<code>bin/cfdi</code>'
     assert_includes main, %(href="#{LEDGER_ROOT}/tokens")
 
     Frijolero::DB.execute('UPDATE ledgers SET rfc = NULL')

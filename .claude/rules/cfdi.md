@@ -10,8 +10,6 @@ paths:
   - "lib/cfdi_match.rb"
   - "lib/cfdis.rb"
   - "db/7_cfdi.sql"
-  - "bin/cfdi-fetch"
-  - "bin/cfdi-push"
   - "test/cfdi_document_test.rb"
   - "test/cfdi_detail_test.rb"
   - "test/cfdi_links_test.rb"
@@ -27,23 +25,16 @@ A ledger keeps the tax documents of one person: the CFDI that they issued and re
 
 The path of a document:
 
-1. `bin/cfdi-fetch` runs on the person's laptop. It asks the SAT's Descarga Masiva web service for the documents, with the person's e.firma, and saves the zips. The app never sees the e.firma: no code in `app/` or `lib/` reads a `.cer`, a `.key` or their password, and none must.
-2. `bin/cfdi-push` posts each XML of the zips to `POST /api/cfdi`, with a token of the scope `cfdi`.
+1. `bin/cfdi` runs on the person's laptop (see `cfdi-cli.md`). It asks the SAT's Descarga Masiva web service for the documents, with the person's e.firma, and saves the zips. The app never sees the e.firma: no code in `app/` or `lib/` reads a `.cer`, a `.key` or their password, and none must.
+2. It posts each XML of the zips to `POST /api/cfdi`, with a token of the scope `cfdi`.
 3. `Cfdis.store` reads the XML (`CfdiDocument.parse`), puts the file in the bucket and writes one row in `cfdis` and one row per line in `cfdi_lines`.
 
-## The SAT's service (`bin/cfdi-fetch`)
-
-- It is a Python script for `uv`, with `satcfdi` pinned in its header. It is not part of the app and the image does not run it.
-- A request is asynchronous: the script presents it, saves its id in a `.solicitud` file, and checks every five minutes. A finished request becomes `.terminada`, and a failed one `.fallida`.
-- The SAT gives the XML of one period twice, and never again (error 5002). So the script presents a request only at its start, and only when none of that type waits. Do not add a retry that presents a request.
-- Metadata is the list of the documents, with the cancelled ones. An XML request must ask for the valid documents only.
-- The start date cannot be older than six years to the day. The retenciones are another service, and the script asks it for the received ones only.
-- The service gives no PDF.
+The service gives no PDF.
 
 ## The intake (`POST /api/cfdi`)
 
-- The route starts with `api_scope 'cfdi'` (see `signin.md`). A token of that scope sends documents and reads nothing.
-- The body is one XML. The answers are JSON: 201 for a new document, 200 for one that the ledger has, 422 with the reason for one that it refuses, and 502 when the bucket fails.
+- Both routes start with `api_scope 'cfdi'` (see `signin.md`). A token of that scope sends documents. It reads one thing, `GET /api/cfdi`: the RFC of the ledger and the day of its latest received CFDI, issued CFDI and retención (`Cfdis.latest`), which is how `bin/cfdi` knows what to ask the SAT for.
+- The body of the POST is one XML. The answers are JSON: 201 for a new document, 200 for one that the ledger has, 422 with the reason for one that it refuses, and 502 when the bucket fails. A 201 and a 200 also say what `bin/cfdi` lists of the document: its day, its kind and type, the other party and its total.
 - `CfdiDocument.parse` is a trust boundary, because the XML comes from a person:
   - It refuses a body over 512 KB, and the route reads no more than that.
   - It refuses a document with a DOCTYPE before REXML sees it, so the document defines no entity.
@@ -51,7 +42,7 @@ The path of a document:
   - It takes a CFDI 3.3 or 4.0 and a retención 1.0 or 2.0, by the namespace of the root.
 - The app does not check the SAT's signature. A person can send a document that they made, and it shows only in their own ledger.
 - `ledgers.rfc` says whose documents the ledger takes (the RFC field of `/ledger`). `Cfdis.store` refuses a document where that RFC is not the issuer or the receiver, and a ledger without an RFC refuses every document. The side that the RFC has is the `direction` of the row, so `/ledger/rfc` refuses a change while the ledger has documents.
-- The bucket goes before the rows. A bucket failure leaves no row, so the next push sends the document again. B2 fails an upload now and then (a 500 `InternalError` in the first real push, after 570 documents), so `bin/cfdi-push` sends a document that gets a 502 up to three times before it stops. `(ledger_id, uuid)` is the primary key, so two pushes at once write one row.
+- The bucket goes before the rows. A bucket failure leaves no row, so the next push sends the document again. B2 fails an upload now and then (a 500 `InternalError` in the first real push, after 570 documents), so `bin/cfdi` sends a document that gets a 502 up to three times before it stops. `(ledger_id, uuid)` is the primary key, so two pushes at once write one row.
 
 ## The rows (`db/7_cfdi.sql`)
 
