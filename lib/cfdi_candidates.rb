@@ -27,6 +27,7 @@ module Frijolero
     NEAR = BigDecimal('1.2')
     SEARCH_DAYS = 183
     LIMIT = 50
+    PAIR_DAYS = 3
 
     module_function
 
@@ -35,11 +36,56 @@ module Frijolero
     # that name the document, which are no candidates. With `search`, the transactions of
     # half a year around the document with those words, whatever their amount.
     def of(row, links, reports: Reports, search: nil)
-      day = Date.iso8601((row['paid_on'] || row['issued_at'])[0, 10])
+      day = day(row)
       posts = search ? searched(day, search, reports) : near(row, day, reports)
       ordered = posts.sort_by { |post| (post[:date] - day).abs }.partition { |post| post[:exact] }.flatten(1)
       transactions(ordered, links).first(LIMIT)
     end
+
+    # The pairs that "Por ligar" offers, each [row, transaction]: a document of `rows` and
+    # the one transaction with its amount up to PAIR_DAYS days from it, when that transaction
+    # has no other document of `rows` and names no document yet. `links` is CfdiLinks.all.
+    # Measured on the real ledger in December 2026: 262 pairs, in about 100 ms for a year.
+    # ponytail: a document of another tax year is no rival (a January charge that an invoice
+    # of December 31 also fits). The person clears the box of a wrong pair.
+    def pairs(rows, links, reports: Reports)
+      rows = rows.select { |row| pairable?(row) }
+      posts = pair_postings(rows, reports)
+      taken = links.values.flatten
+      alone(rows.to_h { |row| [row, pair_transactions(row, posts, taken)] })
+    end
+
+    # The postings of the days of `rows`, by amount: one query for all.
+    def pair_postings(rows, reports)
+      first, last = rows.map { |row| day(row) }.minmax
+      return {} unless first
+
+      reports.own_postings(first - PAIR_DAYS, last + PAIR_DAYS).group_by { |post| amount_key(post) }
+    end
+
+    # Of { row => transactions }, each row with one transaction that no other row has.
+    def alone(found)
+      rivals = found.values.flatten.map { |transaction| transaction[:pick] }.tally
+      found.select { |_, list| list.one? && rivals[list.first[:pick]] == 1 }.map { |row, list| [row, list.first] }
+    end
+
+    # A valid invoice that the person received, or a payroll receipt.
+    def pairable?(row)
+      row['kind'] == 'cfdi' && row['status'] == 'vigente' &&
+        (row['type'] == 'N' || (row['type'] == 'I' && row['direction'] == 'recibido'))
+    end
+
+    def pair_transactions(row, posts, taken)
+      near = posts.fetch(amount_key(amount: signed_total(row), currency: row['currency']), [])
+                  .select { |post| (post[:date] - day(row)).abs <= PAIR_DAYS }
+      transactions(near, taken)
+    end
+
+    # 1044 and 1044.00 are one amount.
+    def amount_key(post) = [post[:amount].to_s, post[:currency]]
+
+    # The day that the money moved: the pay date of a payroll receipt, else the date.
+    def day(row) = Date.iso8601((row['paid_on'] || row['issued_at'])[0, 10])
 
     def searched(day, words, reports) = reports.own_postings(day - SEARCH_DAYS, day + SEARCH_DAYS, text: words)
 

@@ -150,6 +150,7 @@ The trust boundaries. Read the file before you change one:
 - `Config::ACCOUNT_KEY`: an account key becomes a directory (`recientes-cuentas.md`).
 - `LedgerEdit`: the `file` and the `line` of a save stay inside the ledger (`editors.md`).
 - `/facturas/<uuid>/ligar`: the document of the URL, and no value of the form, goes into the `cfdi:` line of a transaction (`cfdi.md`).
+- `/facturas/por-ligar`: the save writes only a pair that the server finds again; the form chooses among them (`cfdi.md`).
 - `LedgerAccounts.openable?`: a name from a form goes into an `open` line (`editors.md`).
 - `LedgerFiles`: rledger reads nothing outside the ledger (`reports.md`).
 - `/journal?account=`: a value from the URL goes into a query (`reports.md`).

@@ -4,6 +4,7 @@ paths:
   - "app/factura.rb"
   - "app/factura_impresa.rb"
   - "app/factura_ligas.rb"
+  - "app/facturas_por_ligar.rb"
   - "app/views/_factura_ligas.erb"
   - "lib/cfdi_candidates.rb"
   - "lib/amount_words.rb"
@@ -81,9 +82,17 @@ A transaction of the ledger names its tax documents in one line of metadata: `cf
   - A candidate with one currency only: an invoice in dollars that a card in pesos paid gets none, and the search finds it. A payment receipt and a retención have no one amount, so they have the search only.
   - The save is `POST /facturas/<uuid>/ligar` or `/desligar`, with a `pick[]` for each transaction: its file, the line of its header, and a digest of its text (`CfdiCandidates.pick`). The trust boundary: the UUID is the one of the URL, after the `document` helper. The file and the line pass `LedgerEdit`. The digest only says that the transaction still reads as the page showed it, else the answer is 409. A UUID in the form is ignored.
   - `CfdiLinks.add` puts the UUID in the `cfdi:` line that the transaction has, after a space, or in a new line under the header. `CfdiLinks.remove` takes it out, and the line with it when no UUID is left.
-  - One save is one commit through `App#commit` ("Factura de X: ligada a 2025-03-11 Tienda"), under the ledger's lock. Each transaction is one `LedgerEdit#save`, with its check of the ledger. A failure puts every file of the save back (`restoring`), and its answer is plain text: 404, 409, 422 with the errors of the check, or 502.
+  - One save is one commit through `App#commit` ("Factura de X: ligada a 2025-03-11 Tienda"), under the ledger's lock. The ledger has one check before the writes and one after them, for every transaction of the save (`LedgerEdit.checked`). A failure puts every file of the save back (`restoring`), and its answer is plain text: 404, 409, 422 with the errors of the check, or 502.
   - When rledger fails, the box has no candidates and the page still opens.
-- Not built yet: a page to link many documents in one sitting, a link from the side of the transaction (in the edit dialog), and the postings of the deductions of a payroll receipt: a link names the document and changes no amount.
+- "Por ligar" (`/facturas/por-ligar`, `app/facturas_por_ligar.rb`, December 2026) links many documents in one save, for the years of transactions from before the documents came. It is the third page of the title nav, for one tax year.
+  - `CfdiCandidates.pairs` gives its rows. A pair is a document without a link and the one transaction with its amount and currency, up to 3 days from it, when that transaction fits no other document of the year and names no document yet. The documents are the valid received invoices (type I) and the payroll receipts, by their pay date (`pairable?`). One query (`Reports.own_postings`) gives the postings of the whole year.
+  - Measured on the real ledger in December 2026: 262 pairs (216 invoices and 46 payroll receipts), 141 of them in 2025. The work of the page takes about 100 ms for a year of 380 documents.
+  - Each pair is a row with a ticked box: the document, its day, the transaction with a link to its line, and the total. The person clears the boxes of the wrong pairs. Under the table, one line says how many other documents of the year have no link, with the link to the list with `sin_ligar=1`.
+  - The trust boundary: the save (`POST /facturas/por-ligar`) finds the pairs again, under the ledger's lock, and writes the ones whose box came ticked (`pair_value`: the UUID and the pick). A value of the form only chooses among the pairs of the server, so no UUID, file or line of the form is written. A pair that the ledger no longer has is left out, and the page that follows shows what is left.
+  - The save is the one of the page of a document: `write_links`, one check of the ledger for all, one commit ("Facturas de 2025: 141 ligadas a su transacción"), and the same plain-text answers to a failure.
+  - A document of another tax year is no rival, so an invoice of December 31 and one of January 2 can each pair with the same charge, in their own years. The second save then finds that the transaction names a document, and leaves it out.
+  - When rledger fails, the page is a 502 that says so.
+- Not built yet: a link from the side of the transaction (in the edit dialog), a pair for a credit note or an issued invoice (the real documents have 3 and 1), and the postings of the deductions of a payroll receipt: a link names the document and changes no amount.
 
 ## The pages
 
@@ -98,7 +107,7 @@ A transaction of the ledger names its tax documents in one line of metadata: `cf
   - A figure of deductions that is zero does not show. A year where every figure is zero (purchases only) has no figures.
   - Each figure says what it adds up in its `title`. The page has no paragraph for that (the person asked to remove it in December 2026).
 - Every foreign client has the RFC `XEXX010101000`, so the issued invoices group those by name, without its case and punctuation. A credit note (E) takes away, and a payment receipt (P) adds nothing.
-- The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar. The title nav has two pages, "Año fiscal" and "Documentos".
+- The year control is the `.period` of Reportes: a menu of the years that have a document, which `reports.js` submits, between an arrow to the year before and one to the year after. The arrows give the bar its height: without them the menu touches the rules of the toolbar. The title nav has three pages: "Año fiscal", "Documentos" and "Por ligar".
 - `/facturas/lista` is the documents of the year, with the filters `direccion`, `tipo`, `uso`, `rfc`, `sin_ligar` and `q`. `list_filters` passes a value to `Cfdis.list` only when it has the shape of one, and `Cfdis.list` binds every value. `list_keep` gives the same filters as the URL names them (`LIST_PARAMS`), for the year menu, the form and each link that keeps them.
   - `rfc` is a party, by its whole RFC on either side (`App::RFC`). The tables of the tax year link with it. Every foreign client has one RFC, so those rows link with `q` and the name.
   - A list of one party is one level under the tax year: its first row is "‹ Año fiscal 2025", and its title is the name of the party, from its latest document of the year, or the RFC when the year has none. Each row there leads with its first concept, because every row has the same name.
@@ -107,7 +116,7 @@ A transaction of the ledger names its tax documents in one line of metadata: `cf
   - A filtered list of more than one row ends with its total in pesos, when its rows are all issued or all received. A credit note takes away, and a cancelled document counts in nothing.
   - `q` reads the RFC and the name of both parties, the folio fiscal and the descriptions of the concepts (`Cfdis::SEARCH`). The folio of the issuer is only in the XML, so `q` does not read it.
   - A search looks in the year of the page. When other years have results, one line under the list names each year with its count (`other_years`, one query for each year), and links to the same search there.
-- `/facturas/<uuid>` is one document in full, and each row of the list links to it. It is in `app/factura.rb`, which loads after `app/facturas.rb`: its route would take `/facturas/lista`.
+- `/facturas/<uuid>` is one document in full, and each row of the list links to it. It is in `app/factura.rb`, which loads after `app/facturas.rb` and `app/facturas_por_ligar.rb`: its route would take `/facturas/lista` and `/facturas/por-ligar`.
   - A link from a list carries the filters of that list (`document_path`). The page gives them back: its way back goes to that list, and its arrows go to the documents before and after it there (`neighbors`, from `list_rows` of its year). The list has the latest first, so "‹" is the next row. A link with no filters, as from the journal, has the whole year as its list. `CfdiDetail.read` makes it from the XML, which the page reads from the bucket each time it opens (`get` of `S3` and `LocalPdfs`). The rows keep only what the sums need, so the folio, the prices of the concepts, the pay period and the invoices that a payment pays are only in the XML. More columns would need a migration and a second read of every file for each new field.
   - The `document` helper is the gate of this page and of the XML route: the UUID must have the shape of one and a row in the current ledger, before anything reads the bucket. The XML then passes `CfdiDocument.root`, the same checks as at the intake, before REXML.
   - The page is for the person, not a copy of the XML (December 2026). Its title is the other party. Under it: what the document is in plain words (`document_kind`), its date (the pay date and the period of a payroll receipt, the period of a retención), the RFC of that party, and a link to the other documents of that party in the year (`party_documents`).

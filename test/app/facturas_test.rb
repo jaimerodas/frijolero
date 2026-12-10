@@ -915,6 +915,94 @@ class FacturasTest < Minitest::Test
     end
   end
 
+  # "Por ligar" shows each document that has one sure transaction, ticked, and says how
+  # many other documents of the year have no link.
+  def test_por_ligar_shows_each_document_with_its_one_transaction
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-99.00', 'OTRA']) do |_, _, picks|
+      store('deduccion')
+      get '/facturas/por-ligar', { period: '2025' }, in_ledger
+
+      assert_equal 200, last_response.status
+      assert_ledger_links(last_response.body)
+      assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/lista?period=2025">Documentos</a>)
+      assert_includes main, '<h1>Por ligar</h1>'
+      assert_includes main, '<h2>1 documento con su transacción</h2>'
+      assert_includes main, %(<form method="post" action="#{LEDGER_ROOT}/facturas/por-ligar?period=2025">)
+      label = 'aria-label="Ligar TIENDA DE EJEMPLO &amp; HIJOS, 2025-03-10"'
+      assert_includes main, %(<input type="checkbox" name="pair[]" value="#{DOC}|#{picks[0]}" checked #{label}>)
+      assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/#{DOC}">TIENDA DE EJEMPLO &amp; HIJOS</a>)
+      file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount#L1"
+      account = '<span class="note">Liabilities:BBVA</span></div></td>'
+      assert_includes main, %(<td data-label="Transacción"><div><a href="#{file}">2025-03-11 TIENDA</a>#{account})
+      assert_includes main, cell('Total', '1,044.00')
+      list = "#{LEDGER_ROOT}/facturas/lista?period=2025&amp;sin_ligar=1"
+      assert_includes main, %(Otros 1 documento de 2025 sigue sin ligar: <a href="#{list}">verlo</a>.)
+      refute_includes main, 'OTRA'
+    end
+  end
+
+  # The save finds the pairs again and writes the ticked ones, in one commit. A value of
+  # the form that is no pair of the server writes nothing.
+  def test_por_ligar_writes_the_ticked_pairs_that_the_server_finds
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-99.00', 'OTRA']) do |_, commits, picks|
+      before = statement_text
+      post '/facturas/por-ligar?period=2025',
+           { pair: ["aaaaaaaa-0000-4000-8000-000000000099|#{picks[0]}", "#{DOC}|#{picks[1]}", { 'a' => 'b' }] },
+           in_ledger
+
+      assert_equal 302, last_response.status
+      assert_equal before, statement_text
+      assert_empty commits.messages
+
+      post '/facturas/por-ligar?period=2025', { pair: ["#{DOC}|#{picks[0]}"] }, in_ledger
+
+      assert_equal 302, last_response.status
+      assert_equal "#{LEDGER_ROOT}/facturas/por-ligar?period=2025", URI(last_response.location).request_uri
+      assert_equal before.sub("\n", %(\n  cfdi: "#{DOC}"\n)), statement_text
+      assert_equal ['Facturas de 2025: 1 ligada a su transacción'], commits.messages
+
+      get '/facturas/por-ligar', { period: '2025' }, in_ledger
+
+      assert_includes main, 'Ningún documento de 2025 sin ligar tiene una sola transacción con su monto.'
+      refute_includes main, 'pair[]'
+    end
+  end
+
+  # A ledger that does not validate with the links stays as it was.
+  def test_por_ligar_puts_the_files_back_when_the_ledger_does_not_validate
+    with_books(['2025-03-11', '-1044.00', 'TIENDA']) do |books, commits, picks|
+      before = statement_text
+      books.broken = true
+
+      post '/facturas/por-ligar?period=2025', { pair: ["#{DOC}|#{picks[0]}"] }, in_ledger
+
+      assert_equal 422, last_response.status
+      assert_equal before, statement_text
+      assert_empty commits.messages
+    end
+  end
+
+  # A document with two transactions of its amount is no pair: its page has them.
+  def test_por_ligar_leaves_out_a_document_with_two_transactions
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-1044.00', 'TIENDA DOS']) do
+      get '/facturas/por-ligar', {}, in_ledger
+
+      assert_includes main, 'Ningún documento de 2025 sin ligar tiene una sola transacción con su monto. ' \
+                            '1 documento de 2025 sigue sin ligar: '
+      refute_includes main, 'pair[]'
+    end
+  end
+
+  def test_por_ligar_says_when_the_ledger_cannot_be_read
+    with_books do |books|
+      books.define_singleton_method(:own_postings) { |*, **| raise Frijolero::Reports::Error, 'sin rledger' }
+      get '/facturas/por-ligar', {}, in_ledger
+
+      assert_equal 502, last_response.status
+      assert_includes main, 'No se pudo leer el ledger: sin rledger'
+    end
+  end
+
   # The way from a transaction to its documents: a row of a statement names each one by its
   # other party. A UUID that the ledger has no document for is text.
   def test_a_row_of_a_statement_links_to_its_documents

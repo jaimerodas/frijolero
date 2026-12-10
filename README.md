@@ -98,7 +98,7 @@ en qué se fue el mes (ver [setup.md](docs/setup.md#preguntarle-a-claude)).
 **Facturas** guarda tus CFDI: las facturas que emitiste y recibiste, tus
 recibos de nómina y tus constancias de retenciones. `bin/cfdi` los baja del
 SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
-[setup.md](docs/setup.md#bajar-tus-facturas-del-sat)). Tiene dos páginas:
+[setup.md](docs/setup.md#bajar-tus-facturas-del-sat)). Tiene tres páginas:
 
 - Año fiscal: lo que dicen los documentos de un año, para tu declaración
   anual. Arriba van las cifras del año: ingresos, impuestos retenidos,
@@ -136,6 +136,12 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
   el importe con letra, los certificados, los sellos, la cadena original del
   timbre y el código QR que lleva a la verificación del SAT. La constancia
   de retenciones sale sin código QR.
+- Por ligar: los documentos del año que tienen una sola transacción con su
+  monto, a tres días o menos: las facturas que recibiste con su cargo y los
+  recibos de nómina con su depósito. Cada par viene marcado. Quitas la marca
+  de los que no son, y "Ligar los marcados" escribe todos en un solo commit.
+  Abajo dice cuántos documentos del año siguen sin ligar. Esos se ligan
+  desde la página de cada uno.
 
 ## Documentación
 

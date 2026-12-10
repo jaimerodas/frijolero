@@ -1,0 +1,57 @@
+<%
+  pairs ||= []
+  unlinked ||= 0
+  texts = Frijolero::CfdiMatch.texts(pairs.map { |row, _| row['uuid'] })
+  rest = lambda do |lead|
+    next '' if unlinked.zero?
+
+    count = unlinked == 1 ? '1 documento' : "#{thousands(unlinked)} documentos"
+    %(#{lead}#{count} de #{year} #{unlinked == 1 ? 'sigue' : 'siguen'} sin ligar: <a href="#{h(list_path(year, sin_ligar: 1))}">#{unlinked == 1 ? 'verlo' : 'verlos'}</a>.)
+  end
+%>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <%= head('Por ligar · Facturas') %>
+  <script src="/reports.js" defer></script>
+</head>
+<body>
+  <%= topbar %>
+  <main>
+    <%= erb :_facturas_head, layout: false, locals: { years: years, year: year, keep: {}, party: nil } %>
+    <% if error %>
+      <p class="error" role="alert">No se pudo leer el ledger: <%= h(error) %></p>
+    <% elsif year && pairs.empty? %>
+      <p>Ningún documento de <%= year %> sin ligar tiene una sola transacción con su monto. <%= rest.('') %></p>
+    <% elsif year %>
+      <header class="page-head">
+        <hgroup><h2><%= pairs.size == 1 ? '1 documento con su transacción' : "#{thousands(pairs.size)} documentos con su transacción" %></h2></hgroup>
+      </header>
+      <p class="note">Cada uno tiene una sola transacción con su monto, a tres días o menos. Quita la marca de los que no son.</p>
+      <form method="post" action="<%= ledger_path('/facturas/por-ligar') %>?period=<%= year %>">
+        <div class="table-wrap">
+          <table class="parties pairs">
+            <thead>
+              <tr><th>Documento</th><th>Fecha</th><th>Transacción</th><th class="amount">Total</th></tr>
+            </thead>
+            <tbody>
+              <% pairs.each do |row, transaction| %>
+                <% concept = Frijolero::CfdiMatch.narration(texts.fetch(row['uuid'], []))[/.+/] %>
+                <% day = (row['paid_on'] || row['issued_at'])[0, 10] %>
+                <tr>
+                  <th scope="row"><div class="pair"><input type="checkbox" name="pair[]" value="<%= h(pair_value(row, transaction)) %>" checked aria-label="Ligar <%= h(other_party(row)) %>, <%= day %>"><div><a href="<%= h(document_path(row['uuid'])) %>"><%= h(other_party(row)) %></a><% if concept %><span class="note"><%= h(concept) %></span><% end %></div></div></th>
+                  <td class="date" data-label="Fecha"><%= day %></td>
+                  <td data-label="Transacción"><div><a href="<%= h(link_path(transaction)) %>"><%= transaction[:date].iso8601 %> <%= h(transaction[:text]) %></a><span class="note"><%= h(transaction[:account]) %></span></div></td>
+                  <td class="amount" data-label="Total"><%= pesos(row['total']) %><% unless row['currency'] == 'MXN' %> <%= h(row['currency']) %><% end %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+        <p><button class="primary">Ligar los marcados</button></p>
+      </form>
+      <% unless unlinked.zero? %><p class="note"><%= rest.('Otros ') %></p><% end %>
+    <% end %>
+  </main>
+</body>
+</html>

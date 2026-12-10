@@ -127,4 +127,41 @@ class CfdiCandidatesTest < Minitest::Test
       assert_nil Candidates.pick('../outside.beancount', 1)
     end
   end
+
+  def doc(uuid, **fields)
+    ROW.merge('uuid' => uuid, 'kind' => 'cfdi', 'status' => 'vigente').merge(fields.transform_keys(&:to_s))
+  end
+
+  # "Por ligar": a pair is one document and the one transaction with its amount within
+  # three days, when neither has another.
+  def test_a_pair_is_one_document_and_its_one_transaction
+    with_ledger_dir do |dir|
+      posts = ledger(dir, ['2025-03-12', '-1044.00'], ['2025-03-20', '-1044.00'], ['2025-04-02', '-50.00'],
+                     ['2025-04-03', '-50.00'], ['2025-05-05', '-70.00'], ['2025-06-13', '9000.00'],
+                     ['2025-07-01', '-80.00'])
+      rows = [doc('a'), doc('b', issued_at: '2025-04-02T10:00:00', total: 50_000_000),
+              doc('c', issued_at: '2025-05-04T10:00:00', total: 70_000_000),
+              doc('d', issued_at: '2025-05-06T10:00:00', total: 70_000_000),
+              doc('e', type: 'N', issued_at: '2025-06-20T10:00:00', paid_on: '2025-06-15', total: 9_000_000_000),
+              doc('f', issued_at: '2025-07-01T10:00:00', total: 80_000_000, status: 'cancelado'),
+              doc('g', issued_at: '2025-07-01T10:00:00', total: 80_000_000, direction: 'emitido')]
+
+      pairs = Candidates.pairs(rows, {}, reports: posts)
+
+      assert_equal [['a', 1, '2025-03-12'], ['e', 21, '2025-06-13']],
+                   pairs.map { |row, transaction| [row['uuid'], transaction[:line], transaction[:date].iso8601] },
+                   'not b (two charges), not c and d (one charge), not a cancelled or an issued document'
+      assert_equal Candidates.pick(FILE, 1), pairs.first.last[:pick]
+      assert_equal [Date.new(2025, 3, 7), Date.new(2025, 6, 18), nil], posts.asked
+    end
+  end
+
+  def test_a_transaction_that_names_a_document_is_in_no_pair
+    with_ledger_dir do |dir|
+      posts = ledger(dir, ['2025-03-12', '-1044.00'])
+
+      assert_empty Candidates.pairs([doc('a')], { 'z' => [{ file: FILE, line: 1 }] }, reports: posts)
+      assert_empty Candidates.pairs([], {}, reports: nil)
+    end
+  end
 end

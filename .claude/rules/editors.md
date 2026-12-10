@@ -52,7 +52,7 @@ The save (`POST /edit`):
 - The save runs `Reports.check` before and after the write. It puts the file back and answers 422 only when the edit adds errors, counted by code and file. So a person can repair a ledger that has errors one edit at a time.
 - A clean check commits and pushes. A git failure is 502, and the file stays saved and committed locally. In "Varios cambios" the save stops after the check, and the commit waits for "Guardar todo" (see `pending.md`).
 - The save holds the ledger's lock from its first check to the push.
-- The page of a tax document saves through `LedgerEdit` too (`app/factura_ligas.rb`, see `cfdi.md`): it writes one line of metadata in each transaction that the person ticked. `LedgerEdit#path` is the checked real path of the file, for that caller, which puts every file of one save back when a later one fails.
+- The page of a tax document saves through `LedgerEdit` too (`app/factura_ligas.rb`, see `cfdi.md`): it writes one line of metadata in each transaction that the person ticked. `LedgerEdit#path` is the checked real path of the file, for that caller, which puts every file of one save back when a later one fails. `LedgerEdit.checked` is the check of a save, around a block that writes: one check before, one after, and `Invalid` for a new error. A save of the editors has it around its one write, and a save of links around every transaction (each a `LedgerEdit` with a checker that finds nothing).
 
 rledger prints real paths. `Reports.ledger_file` makes them relative to the real path of `LEDGER_DIR`, because `bin/dev` gets to the ledger through a symlink.
 

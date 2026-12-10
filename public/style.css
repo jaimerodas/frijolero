@@ -461,6 +461,10 @@ dialog .fields .actions .keys { margin-left: auto; }
 .linker li button { min-height: 2rem; padding-inline: 0.75rem; font-size: 0.875rem; }
 .linker .find { display: flex; gap: 0.5rem; margin-top: 1rem; }
 .linker .find input { flex: 1; min-width: 0; margin: 0; }
+/* "Por ligar": each row is a document and its one transaction, with the box of the pair
+   before the name. */
+.pairs .pair { display: flex; align-items: baseline; gap: 0.75rem; }
+.pairs td .note { display: block; font-size: 0.875rem; }
 .document .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 2rem; }
 .document .pair p { margin: 0 0 0.5rem; font-weight: 500; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin-block: 0.75rem 1rem; }

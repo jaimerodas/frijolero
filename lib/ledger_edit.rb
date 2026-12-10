@@ -29,6 +29,29 @@ module Frijolero
     BODY_RE = /\A[ \t]+\S/
     STATEMENT_RE = %r{\Aaccounts/([^/]+)/\1 (\d{4})\.beancount\z}
 
+    # Runs the block, which writes files of the ledger, between two checks. Invalid when
+    # the ledger then has errors beyond the ones it had. The caller puts the files back.
+    def self.checked(checker)
+      known = checker.check
+      result = yield
+      errors = added(known, checker.check)
+      raise Invalid, errors unless errors.empty?
+
+      result
+    end
+
+    # The errors of `after` beyond those of `before`, matched by code and file: the
+    # line and the amounts in a message move with the edit, so they are not compared.
+    def self.added(before, after)
+      left = before.map { |e| e.values_at(:code, :file) }.tally
+      after.reject do |e|
+        key = e.values_at(:code, :file)
+        next false unless left[key].to_i.positive?
+
+        left[key] -= 1
+      end
+    end
+
     # `file` is relative to the ledger; a path that leaves it (symlinks resolved), that
     # does not exist, or that is not a `.beancount` file, is NotFound. `line` nil or 0
     # means the whole file. `checker.check` answers with a list of errors.
@@ -113,30 +136,13 @@ module Frijolero
     end
 
     # Writes `after`, and puts `before` back if the ledger then has errors beyond
-    # the `known` ones, so a ledger with errors can still be fixed one edit at a time.
+    # the ones it had, so a ledger with errors can still be fixed one edit at a time.
     # ponytail: no lock against the job worker; the rules editor has none either.
     def replace(before, after)
-      known = @checker.check
-      begin
-        File.write(@path, after)
-        errors = added(known, @checker.check)
-        raise Invalid, errors unless errors.empty?
-      rescue StandardError
-        File.write(@path, before)
-        raise
-      end
-    end
-
-    # The errors of `after` beyond those of `before`, matched by code and file: the
-    # line and the amounts in a message move with the edit, so they are not compared.
-    def added(before, after)
-      left = before.map { |e| e.values_at(:code, :file) }.tally
-      after.reject do |e|
-        key = e.values_at(:code, :file)
-        next false unless left[key].to_i.positive?
-
-        left[key] -= 1
-      end
+      self.class.checked(@checker) { File.write(@path, after) }
+    rescue StandardError
+      File.write(@path, before)
+      raise
     end
 
     def crlf(text)
