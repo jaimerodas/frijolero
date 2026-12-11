@@ -982,6 +982,66 @@ class FacturasTest < Minitest::Test
     end
   end
 
+  # A payment receipt is a pair by the day and the amount of its payment, up to ten days.
+  # The invoice that it pays is no pair of its own, and it is not counted as left.
+  def test_por_ligar_pairs_a_receipt_and_not_its_invoice
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-04-25', '-499.00', 'ABONO']) do |_, commits, picks|
+      Frijolero::DB.execute('DELETE FROM cfdi_lines')
+      Frijolero::DB.execute('DELETE FROM cfdis')
+      store_deferred
+      get '/facturas/por-ligar', { period: '2025' }, in_ledger
+
+      assert_includes main, '<h2>1 documento con su transacción</h2>'
+      assert_includes main, %(name="pair[]" value="#{PAGO}|#{picks[1]}" checked)
+      note = '<span class="note">Jabón de manos, 500 ml y 1 más · recibo de pago</span>'
+      assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/#{DOC}#pago-#{PAGO}">TELEFONOS DE EJEMPLO</a>#{note})
+      assert_includes main, '<td class="date" data-label="Fecha">2025-05-02</td>'
+      refute_includes main, picks[0], 'the charge of the day of the invoice is not offered'
+      refute_includes main, 'sin ligar', 'the invoice of the receipt is not left'
+
+      post '/facturas/por-ligar?period=2025', { pair: ["#{PAGO}|#{picks[1]}"] }, in_ledger
+
+      assert_includes statement_text, %(2025-04-25 * "ABONO"\n  cfdi: "#{PAGO}"\n)
+      assert_equal ['Facturas de 2025: 1 ligada a su transacción'], commits.messages
+    end
+  end
+
+  # A link from before names the invoice. The page offers to pass it to the receipt: ticked
+  # when the transaction is the one that the receipt finds, and not when it is another.
+  def test_por_ligar_passes_a_link_from_an_invoice_to_its_receipt
+    with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-04-30', '-499.00', 'ABONO']) do |_, commits|
+      Frijolero::DB.execute('DELETE FROM cfdi_lines')
+      Frijolero::DB.execute('DELETE FROM cfdis')
+      store_deferred
+      text = statement_text.sub(%(2025-04-30 * "ABONO"\n), %(2025-04-30 * "ABONO"\n  cfdi: "#{DOC}"\n))
+                           .sub(%(2025-03-11 * "TIENDA"\n), %(2025-03-11 * "TIENDA"\n  cfdi: "#{DOC}"\n))
+      File.write(File.join(Frijolero::Config.ledger_dir, STATEMENT), text)
+      wrong = "#{DOC}|#{PAGO}|#{Frijolero::CfdiCandidates.pick(STATEMENT, 1)}"
+      right = "#{DOC}|#{PAGO}|#{Frijolero::CfdiCandidates.pick(STATEMENT, 6)}"
+
+      get '/facturas/por-ligar', { period: '2025' }, in_ledger
+
+      assert_includes main, '<h2>2 ligas que pasan a su recibo de pago</h2>'
+      assert_includes main, %(<form method="post" action="#{LEDGER_ROOT}/facturas/por-ligar/recibos?period=2025">)
+      assert_includes main, %(name="move[]" value="#{right}" checked aria-label)
+      assert_includes main, %(name="move[]" value="#{wrong}" aria-label), 'not the one that the receipt finds'
+      assert_includes main, %(<a href="#{LEDGER_ROOT}/facturas/#{PAGO}">pagado el 2025-05-02</a>)
+      assert_ledger_links(last_response.body)
+
+      post '/facturas/por-ligar/recibos?period=2025', { move: [right, "#{DOC}|#{DOC}|#{right.split('|', 3).last}"] },
+           in_ledger
+
+      assert_equal 302, last_response.status
+      assert_includes statement_text, %(2025-04-30 * "ABONO"\n  cfdi: "#{PAGO}"\n)
+      assert_includes statement_text, %(2025-03-11 * "TIENDA"\n  cfdi: "#{DOC}"\n), 'the one without a tick stays'
+      assert_equal 'Facturas de 2025: 1 liga pasa a su recibo de pago', commits.messages.last
+
+      get '/facturas/por-ligar', { period: '2025' }, in_ledger
+
+      assert_includes main, '<h2>1 liga que pasa a su recibo de pago</h2>'
+    end
+  end
+
   # A document with two transactions of its amount is no pair: its page has them.
   def test_por_ligar_leaves_out_a_document_with_two_transactions
     with_books(['2025-03-11', '-1044.00', 'TIENDA'], ['2025-03-12', '-1044.00', 'TIENDA DOS']) do
@@ -1057,6 +1117,132 @@ class FacturasTest < Minitest::Test
     assert_includes main, %(<th scope="row">#{link}<span class="note">A 17</span></th>)
     assert_includes main, '<th scope="row">bbbbbbbb-0000-4000-8000-000000000099<span class="note"></span></th>'
     refute_includes main, 'Conceptos'
+  end
+
+  PAGO = 'aaaaaaaa-0000-4000-8000-000000000005'
+
+  # The invoice of the fixture as one that is paid later (its form is "Por definir"), and the
+  # receipt that pays 499.00 of its 1,044.00.
+  def store_deferred
+    deferred = xml('ingreso').sub('MetodoPago="PUE"', 'MetodoPago="PPD"').sub('FormaPago="04"', 'FormaPago="99"')
+    Frijolero::Cfdis.store(deferred, pdfs: @pdfs)
+    Frijolero::Cfdis.store(xml('pago').sub(/<pago20:DoctoRelacionado IdDocumento="BBBB[^>]*>/, ''), pdfs: @pdfs)
+  end
+
+  def write_payment(uuid)
+    File.write(File.join(Frijolero::Config.ledger_dir, 'config', 'accounts.yaml'),
+               %(BBVA TDC:\n  beancount_account: "Liabilities:BBVA"\n))
+    write_statement(<<~BEAN)
+      2025-05-02 * "Tienda" "Abono"
+        cfdi: "#{uuid}"
+        Liabilities:BBVA  -499.00 MXN
+        Expenses:Home
+    BEAN
+  end
+
+  # An invoice that is paid later says how through its payment receipt: the state, and a
+  # table of its payments. Its links are the ones of its receipts, so it has no box of its own.
+  def test_an_invoice_that_is_paid_later_shows_its_payments
+    store_deferred
+
+    get "/facturas/#{DOC}", {}, in_ledger
+
+    assert_equal 200, last_response.status
+    assert_ledger_links(last_response.body)
+    assert_includes main,
+                    '<p class="note states">Sin ligar · 1 pago, saldo 545.00 · Transferencia electrónica de fondos</p>'
+    refute_includes main, 'class="linker"'
+    row = main[%r{<h2>Pagos</h2>.*?</table>}m]
+    assert_includes row, %(<tr id="pago-#{PAGO}">)
+    assert_includes row, '<th scope="row">2025-05-02</th>'
+    assert_includes row, '<td data-label="Forma">Transferencia electrónica de fondos</td>'
+    assert_includes row, cell('Pagado', '499.00')
+    assert_includes row, cell('Saldo', '545.00')
+    assert_includes row, %(<td data-label="En el ledger"><a href="#{LEDGER_ROOT}/facturas/#{PAGO}">Ligar</a></td>)
+    assert_includes row,
+                    %(<a href="#{LEDGER_ROOT}/facturas/#{PAGO}" aria-label="Recibo de pago del 2025-05-02">Recibo</a>)
+  end
+
+  # A transaction names the receipt, and the invoice is in the ledger through it. The link
+  # of the transaction goes to the invoice, at that payment.
+  def test_a_transaction_that_names_a_receipt_links_its_invoice
+    store_deferred
+    write_payment(PAGO)
+    file = "#{LEDGER_ROOT}/files/accounts/BBVA%20TDC/BBVA%20TDC%202503.beancount#L1"
+    line = %(<a href="#{file}">2025-05-02 Tienda: Abono</a>)
+
+    get "/facturas/#{DOC}", {}, in_ledger
+
+    assert_includes main, %(<span class="status ok">En el ledger</span> #{line} · 1 pago, saldo 545.00)
+    assert_includes main, %(<td data-label="En el ledger">#{line}</td>)
+    refute_includes main, 'class="linker"'
+
+    get "/facturas/#{PAGO}", {}, in_ledger
+
+    assert_includes main, 'Recibo de pago recibido · pagado el 2025-05-02 · TEL010101AB5'
+    assert_includes main, %(<span class="status ok">En el ledger</span> #{line} · Transferencia electrónica de fondos)
+    assert_includes main, '<data value="499000000">499.00 MXN</data>'
+    assert_includes main, '<summary>Cambiar las ligas'
+
+    get '/facturas/lista', { sin_ligar: '1' }, in_ledger
+
+    refute_includes main, DOC
+    refute_includes main, PAGO
+
+    get '/accounts/BBVA%20TDC/2503', {}, in_ledger
+
+    page = "#{LEDGER_ROOT}/facturas/#{DOC}#pago-#{PAGO}"
+    assert_includes main, %(<p class="invoices">Factura: <a href="#{page}">TELEFONOS DE EJEMPLO</a></p>)
+  end
+
+  # A receipt that pays two invoices is read on its own page, which lists them.
+  def test_a_receipt_of_two_invoices_is_read_on_its_own_page
+    store('ingreso', 'pago')
+    write_payment(PAGO)
+
+    get '/accounts/BBVA%20TDC/2503', {}, in_ledger
+
+    page = "#{LEDGER_ROOT}/facturas/#{PAGO}"
+    assert_includes main, %(<p class="invoices">Factura: <a href="#{page}">TELEFONOS DE EJEMPLO</a></p>)
+  end
+
+  # A link from before the receipt came names the invoice: the receipt shares it, and the
+  # invoice keeps the box of its links, to take it out.
+  def test_a_receipt_shares_the_link_of_its_invoice
+    store_deferred
+    write_statement(<<~BEAN)
+      2025-03-11 * "Tienda" "Jabón"
+        cfdi: "#{DOC}"
+        Liabilities:BBVA  -1,044.00 MXN
+        Expenses:Home
+    BEAN
+
+    get "/facturas/#{PAGO}", {}, in_ledger
+
+    assert_includes main, '<span class="status ok">En el ledger</span>'
+    assert_includes main, '<summary>Ligar a una transacción', 'no transaction names the receipt itself'
+
+    get "/facturas/#{DOC}", {}, in_ledger
+
+    assert_includes main, '<summary>Cambiar las ligas'
+    page = "#{LEDGER_ROOT}/facturas/por-ligar?period=2025"
+    assert_includes main, %(<td data-label="En el ledger"><a href="#{page}">Pasar la liga</a></td>)
+  end
+
+  # The list shows what a receipt paid, and its total leaves the receipt out.
+  def test_the_list_shows_what_a_receipt_paid
+    store_deferred
+
+    get '/facturas/lista', { direccion: 'recibido' }, in_ledger
+
+    assert_includes main, cell('Total', '499.00')
+    assert_includes main, %(<tr class="total"><th scope="row">Total</th><td></td><td></td>#{cell('Total', '1,044.00')})
+
+    Frijolero::Cfdis.store(xml('pago').sub('8000-000000000005"/>', '8000-000000000015"/>'), pdfs: @pdfs)
+    get '/facturas/lista', { tipo: 'P' }, in_ledger
+
+    assert_includes main, %(<tr class="total"><th scope="row">Total</th><td></td><td></td>#{cell('Total', '998.00')}),
+                    'a list of receipts only adds up what was paid'
   end
 
   def test_the_page_of_an_unknown_or_malformed_uuid_is_a_404

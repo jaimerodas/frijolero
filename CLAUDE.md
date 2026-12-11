@@ -53,7 +53,7 @@ lib/          the pipeline, with no Sinatra; lib/frijolero.rb requires the rest
 prompts/      one directory per prompt type: spec.json, instructions.txt, schema.json
 db/           the SQLite schema, one <n>_*.sql per version
 templates/    ledger/, the seed that bin/new-ledger copies
-bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host, cfdi (and cfdi-fetch, the old way)
+bin/          dev, test, new-ledger, demo-ledger, signin-link, backup, restore, backup-host, cfdi (and cfdi-fetch, the old way), cfdi-reread
 cfdi/         the code of bin/cfdi, which runs on a laptop with an e.firma: not part of the app, and not in the image
 config/       deploy.yml, puma.rb
 test/         mirrors app/ and lib/; fixtures/ holds sample statements and prompts
@@ -135,7 +135,7 @@ Each area has a file in `.claude/rules/`. A file loads when a file of its `paths
 | `pending.md` | "Varios cambios": the saves that wait for one commit, `App#commit`, `App.pull`, `Pending` |
 | `reports.md` | Reports, `LedgerFiles`, Journal, Charts, Errors |
 | `mcp.md` | `/api/mcp`, `LedgerTools`: what Claude reads of a ledger |
-| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks`, `CfdiMatch` and `CfdiCandidates` (the `cfdi:` line that links a transaction to its document, and who writes it) |
+| `cfdi.md` | Facturas: the tax documents, `/api/cfdi`, `CfdiDocument`, `Cfdis`, `CfdiDetail` (the page of one document), `CfdiLinks`, `CfdiMatch` and `CfdiCandidates` (the `cfdi:` line that links a transaction to its document, and who writes it), `CfdiPayments` (a payment receipt and the invoices that it pays) |
 | `cfdi-cli.md` | `bin/cfdi` and `cfdi/`: the SAT's service and its limits, the signed messages, the settings and 1Password, the screen |
 | `llm.md` | `LLM`, the two clients, `Usage`, `PromptSpec` |
 | `storage.md` | `S3`, `LocalPdfs`, `LedgerRepo`, `DB` |
@@ -150,7 +150,7 @@ The trust boundaries. Read the file before you change one:
 - `Config::ACCOUNT_KEY`: an account key becomes a directory (`recientes-cuentas.md`).
 - `LedgerEdit`: the `file` and the `line` of a save stay inside the ledger (`editors.md`).
 - `/facturas/<uuid>/ligar`: the document of the URL, and no value of the form, goes into the `cfdi:` line of a transaction (`cfdi.md`).
-- `/facturas/por-ligar`: the save writes only a pair that the server finds again; the form chooses among them (`cfdi.md`).
+- `/facturas/por-ligar` and `/facturas/por-ligar/recibos`: a save writes only a pair or a move that the server finds again; the form chooses among them (`cfdi.md`).
 - `LedgerAccounts.openable?`: a name from a form goes into an `open` line (`editors.md`).
 - `LedgerFiles`: rledger reads nothing outside the ledger (`reports.md`).
 - `/journal?account=`: a value from the URL goes into a query (`reports.md`).

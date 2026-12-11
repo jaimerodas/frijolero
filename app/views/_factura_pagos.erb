@@ -1,0 +1,28 @@
+<%
+  # The payments of an invoice that is paid later, from its payment receipts: each with its
+  # day, its form, what it paid of this invoice, the balance that it left, the transaction
+  # of the ledger that names the receipt, and the receipt. A link from a transaction to a
+  # receipt of one invoice lands on its row here (`reading_path`). With `moving`, a
+  # transaction names the invoice itself: "Por ligar" of `year` passes that link to the receipt.
+%>
+<h2>Pagos</h2>
+<div class="table-wrap">
+  <table class="parties">
+    <thead>
+      <tr><th>Fecha de pago</th><th>Forma</th><th class="amount">Pagado</th><th class="amount">Saldo</th><th>En el ledger</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% paid.each do |payment| %>
+        <% named = own_links.fetch(payment['uuid'], []) %>
+        <tr id="pago-<%= payment['uuid'] %>">
+          <th scope="row"><%= h(payment['paid_on']) %></th>
+          <td data-label="Forma"><%= h(Frijolero::CfdiCatalogs::FORMS.fetch(payment['payment_form'], payment['payment_form'])) %></td>
+          <td class="amount" data-label="Pagado"><%= pesos(payment['amount']) %></td>
+          <td class="amount" data-label="Saldo"><%= pesos(payment['left']) %></td>
+          <td data-label="En el ledger"><% if named.empty? && moving %><a href="<%= ledger_path("/facturas/por-ligar?period=#{year}") %>">Pasar la liga</a><% elsif named.empty? %><a href="<%= ledger_path("/facturas/#{payment['uuid']}") %>">Ligar</a><% else %><%= named.map { |link| %(<a href="#{h(link_path(link))}">#{h("#{link[:date]} #{link[:text]}".strip)}</a>) }.join(', ') %><% end %></td>
+          <td><a href="<%= ledger_path("/facturas/#{payment['uuid']}") %>" aria-label="Recibo de pago del <%= h(payment['paid_on']) %>">Recibo</a></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

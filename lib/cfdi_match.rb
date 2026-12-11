@@ -5,7 +5,9 @@ require 'date'
 module Frijolero
   # The tax document that a charge of a statement most likely paid: a received invoice of
   # the ledger with the same amount and currency, dated up to DAYS days from the charge,
-  # that no transaction of the ledger names yet (CfdiLinks).
+  # that no transaction of the ledger names yet (CfdiLinks). An invoice that is paid later
+  # has a payment receipt: then the receipt is the candidate, by the day and the amount of
+  # its payment, up to CfdiCandidates::PAID_DAYS days from the charge (CfdiPayments).
   #
   # Measured on the real ledger in December 2026, with every received invoice since its
   # first statement: 219 of 544 paired with one transaction and 7 with more than one. Of
@@ -29,9 +31,21 @@ module Frijolero
       charges = rows.select { |row| row[:amount]&.negative? }
       return {} if charges.empty?
 
-      pairs = single(pairs(charges, unlinked(candidates(charges))))
-      texts = texts(pairs.map { |_, doc| doc['uuid'] })
-      pairs.to_h { |row, doc| [row[:line], match(doc, texts)] }
+      payments = CfdiPayments.all(Ledger.current.id)
+      matched(single(pairs(charges, unlinked(candidates(charges), payments))), payments)
+    end
+
+    def matched(pairs, payments)
+      said = said(pairs.map(&:last), payments)
+      pairs.to_h { |row, doc| [row[:line], match(doc, said.fetch(doc['uuid'], []))] }
+    end
+
+    # { uuid => the descriptions of what was bought }. A receipt says "Pago": what was bought
+    # is in the first invoice that it pays.
+    def said(docs, payments)
+      bought = payments.reverse_each.to_h { |payment| payment.values_at('uuid', 'invoice') }
+      texts = texts(docs.map { |doc| bought.fetch(doc['uuid'], doc['uuid']) })
+      docs.to_h { |doc| [doc['uuid'], texts.fetch(bought.fetch(doc['uuid'], doc['uuid']), [])] }
     end
 
     def pairs(charges, invoices)
@@ -45,24 +59,28 @@ module Frijolero
     end
 
     def pays?(doc, row)
+      days = doc['type'] == 'P' ? CfdiCandidates::PAID_DAYS : DAYS
       doc['currency'] == row[:currency] && doc['total'] == (row[:amount].abs * 1_000_000).to_i &&
-        (Date.iso8601(doc['issued_at'][0, 10]) - Date.iso8601(row[:date])).abs <= DAYS
+        (CfdiCandidates.day(doc) - Date.iso8601(row[:date])).abs <= days
     end
 
-    # The valid invoices that the ledger received around the dates of the rows.
+    # The valid invoices and payment receipts that the ledger received around the dates of
+    # the rows. The day of a receipt is the day of its payment.
     def candidates(rows)
       dates = rows.map { |row| Date.iso8601(row[:date]) }
-      DB.execute(<<~SQL, Ledger.current.id, (dates.min - DAYS).iso8601, (dates.max + DAYS + 1).iso8601)
-        SELECT uuid, issuer_rfc, issuer_name, issued_at, total, currency FROM cfdis
-        WHERE ledger_id = ? AND direction = 'recibido' AND kind = 'cfdi' AND type = 'I' AND status = 'vigente'
-          AND issued_at >= ? AND issued_at < ?
+      days = CfdiCandidates::PAID_DAYS
+      DB.execute(<<~SQL, Ledger.current.id, (dates.min - days).iso8601, (dates.max + days + 1).iso8601)
+        SELECT uuid, type, issuer_rfc, issuer_name, issued_at, paid_on, total, currency FROM cfdis
+        WHERE ledger_id = ? AND direction = 'recibido' AND kind = 'cfdi' AND type IN ('I', 'P')
+          AND status = 'vigente' AND COALESCE(paid_on, issued_at) >= ? AND COALESCE(paid_on, issued_at) < ?
       SQL
     end
 
-    # Without the documents that a transaction of the ledger already names.
-    def unlinked(docs)
-      linked = CfdiLinks.all
-      docs.reject { |doc| linked.key?(doc['uuid']) }
+    # Without the documents that a transaction of the ledger already names, itself or through
+    # its receipt or its invoice, and without the invoices that a receipt pays.
+    def unlinked(docs, payments)
+      linked = CfdiPayments.share(CfdiLinks.all, payments)
+      CfdiPayments.unpaid(docs, payments).reject { |doc| linked.key?(doc['uuid']) }
     end
 
     # { uuid => the descriptions of its concepts }
@@ -77,8 +95,7 @@ module Frijolero
            .transform_values { |group| group.filter_map { |line| line['description'] } }
     end
 
-    def match(doc, texts)
-      descriptions = texts.fetch(doc['uuid'], [])
+    def match(doc, descriptions)
       Match.new(uuid: doc['uuid'], issuer: doc['issuer_name'] || doc['issuer_rfc'], text: descriptions.join('; '),
                 narration: narration(descriptions))
     end

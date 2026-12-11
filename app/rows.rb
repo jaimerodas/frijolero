@@ -33,12 +33,13 @@ module Frijolero
       end
 
       # The tax documents that a transaction names in its `cfdi:` line (CfdiLinks), each as a
-      # link with the name of its other party. A UUID that the ledger has no document for is
-      # text. HTML, or nil for a transaction that names none.
+      # link with the name of its other party. A payment receipt of one invoice goes to that
+      # invoice, at its payment (`reading_path`). A UUID that the ledger has no document for
+      # is text. HTML, or nil for a transaction that names none.
       def invoice_links(cfdi)
         links = CfdiLinks.uuids(cfdi).map do |uuid|
           row = Cfdis.find(Ledger.current.id, uuid)
-          row ? %(<a href="#{h(ledger_path("/facturas/#{uuid}"))}">#{h(other_party(row))}</a>) : h(uuid)
+          row ? %(<a href="#{h(ledger_path(reading_path(row)))}">#{h(other_party(row))}</a>) : h(uuid)
         end
         "Factura: #{links.join(', ')}" unless links.empty?
       end

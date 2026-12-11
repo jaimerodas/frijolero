@@ -37,6 +37,10 @@ module Frijolero
     # The text of one transaction without `uuid`. A line with no UUID left goes away.
     def self.remove(text, uuid) = rewrite(text) { |uuids| uuids - [uuid] }
 
+    # The text of one transaction with the second UUID of `pair` in place of the first: an
+    # invoice gives its link to its payment receipt.
+    def self.swap(text, pair) = rewrite(text) { |uuids| (uuids - [pair.first]) | [pair.last] }
+
     def self.rewrite(text)
       lines = text.lines
       at = lines.index { |line| line.match?(LINK) }

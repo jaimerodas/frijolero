@@ -7,8 +7,11 @@
   party = rfc && ((first = rows.first) && first[first['issuer_rfc'] == rfc ? 'issuer_name' : 'receiver_name'] || rfc)
   texts = Frijolero::CfdiMatch.texts(rows.map { |row| row['uuid'] })
   # The total of a filtered list, in pesos: a credit note takes away, and a cancelled document
-  # counts in nothing. Issued and received documents do not add up, so such a list has none.
-  valid = rows.reject { |row| row['status'] == 'cancelado' }
+  # counts in nothing. Neither does a payment receipt, whose amount is in the invoice that it
+  # pays, unless the list is only receipts. Issued and received documents do not add up, so
+  # such a list has none.
+  receipt = ->(row) { filters[:type] != 'P' && row['kind'] == 'cfdi' && row['type'] == 'P' }
+  valid = rows.reject { |row| row['status'] == 'cancelado' || receipt.(row) }
   total = !keep.empty? && rows.size > 1 && rows.map { |row| row['direction'] }.uniq.one? &&
           valid.sum { |row| (row['type'] == 'E' && row['kind'] == 'cfdi' ? -1 : 1) * Frijolero::Cfdis.pesos(row, 'total') }
 %>

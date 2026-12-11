@@ -107,8 +107,11 @@ module Frijolero
         list_filters[:unlinked] ? rows.reject { |row| cfdi_links.key?(row['uuid']) } : rows
       end
 
-      # CfdiLinks.all, read once for the request.
-      def cfdi_links = @cfdi_links ||= CfdiLinks.all
+      # The transactions that name each document, read once for the request: an invoice and
+      # its payment receipts share theirs (CfdiPayments.share). `own_links` has only what
+      # the ledger says of each document itself.
+      def cfdi_links = @cfdi_links ||= CfdiPayments.share(own_links, payments)
+      def own_links = @own_links ||= CfdiLinks.all
 
       # The line of the ledger of a transaction that names a document (a link of CfdiLinks).
       def link_path(link) = "#{ledger_path("/files/#{Rack::Utils.escape_path(link[:file])}")}#L#{link[:line]}"

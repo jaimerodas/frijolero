@@ -1,7 +1,12 @@
 <%
   pairs ||= []
+  moves ||= []
   unlinked ||= 0
-  texts = Frijolero::CfdiMatch.texts(pairs.map { |row, _| row['uuid'] })
+  # What a row says was bought: a payment receipt says "Pago", so it shows its invoice.
+  bought = ->(row) { paid_invoices.fetch(row['uuid'], []).first || row['uuid'] }
+  texts = Frijolero::CfdiMatch.texts((pairs.map(&:first) + moves.map { |move| move[:row] }).map { |row| bought.(row) })
+  concept = ->(row) { Frijolero::CfdiMatch.narration(texts.fetch(bought.(row), []))[/.+/] }
+  transaction = ->(link) { %(<a href="#{h(link_path(link))}">#{h(link[:date])} #{h(link[:text])}</a>) }
   rest = lambda do |lead|
     next '' if unlinked.zero?
 
@@ -27,7 +32,7 @@
       <header class="page-head">
         <hgroup><h2><%= pairs.size == 1 ? '1 documento con su transacción' : "#{thousands(pairs.size)} documentos con su transacción" %></h2></hgroup>
       </header>
-      <p class="note">Cada uno tiene una sola transacción con su monto, a tres días o menos. Quita la marca de los que no son.</p>
+      <p class="note">Cada uno tiene una sola transacción con su monto, a tres días o menos, o a diez del día de pago de un recibo de pago. Quita la marca de los que no son.</p>
       <form method="post" action="<%= ledger_path('/facturas/por-ligar') %>?period=<%= year %>">
         <div class="table-wrap">
           <table class="parties pairs">
@@ -35,13 +40,13 @@
               <tr><th>Documento</th><th>Fecha</th><th>Transacción</th><th class="amount">Total</th></tr>
             </thead>
             <tbody>
-              <% pairs.each do |row, transaction| %>
-                <% concept = Frijolero::CfdiMatch.narration(texts.fetch(row['uuid'], []))[/.+/] %>
+              <% pairs.each do |row, post| %>
                 <% day = (row['paid_on'] || row['issued_at'])[0, 10] %>
+                <% note = [concept.(row), ('recibo de pago' if row['type'] == 'P')].compact.join(' · ')[/.+/] %>
                 <tr>
-                  <th scope="row"><div class="pair"><input type="checkbox" name="pair[]" value="<%= h(pair_value(row, transaction)) %>" checked aria-label="Ligar <%= h(other_party(row)) %>, <%= day %>"><div><a href="<%= h(document_path(row['uuid'])) %>"><%= h(other_party(row)) %></a><% if concept %><span class="note"><%= h(concept) %></span><% end %></div></div></th>
+                  <th scope="row"><div class="pair"><input type="checkbox" name="pair[]" value="<%= h(pair_value(row, post)) %>" checked aria-label="Ligar <%= h(other_party(row)) %>, <%= day %>"><div><a href="<%= h(ledger_path(reading_path(row))) %>"><%= h(other_party(row)) %></a><% if note %><span class="note"><%= h(note) %></span><% end %></div></div></th>
                   <td class="date" data-label="Fecha"><%= day %></td>
-                  <td data-label="Transacción"><div><a href="<%= h(link_path(transaction)) %>"><%= transaction[:date].iso8601 %> <%= h(transaction[:text]) %></a><span class="note"><%= h(transaction[:account]) %></span></div></td>
+                  <td data-label="Transacción"><div><%= transaction.(post.merge(date: post[:date].iso8601)) %><span class="note"><%= h(post[:account]) %></span></div></td>
                   <td class="amount" data-label="Total"><%= pesos(row['total']) %><% unless row['currency'] == 'MXN' %> <%= h(row['currency']) %><% end %></td>
                 </tr>
               <% end %>
@@ -51,6 +56,33 @@
         <p><button class="primary">Ligar los marcados</button></p>
       </form>
       <% unless unlinked.zero? %><p class="note"><%= rest.('Otros ') %></p><% end %>
+    <% end %>
+    <% unless moves.empty? %>
+      <header class="page-head">
+        <hgroup><h2><%= moves.size == 1 ? '1 liga que pasa a su recibo de pago' : "#{thousands(moves.size)} ligas que pasan a su recibo de pago" %></h2></hgroup>
+      </header>
+      <p class="note">Estas transacciones nombran una factura de pago diferido. Su recibo de pago dice cuándo y cuánto se pagó, y es el documento que la transacción debe nombrar. Una sin marca no es la transacción que su recibo encuentra: revísala antes de marcarla.</p>
+      <form method="post" action="<%= ledger_path('/facturas/por-ligar/recibos') %>?period=<%= year %>">
+        <div class="table-wrap">
+          <table class="parties pairs">
+            <thead>
+              <tr><th>Factura</th><th>Transacción</th><th>Recibo de pago</th><th class="amount">Pagado</th></tr>
+            </thead>
+            <tbody>
+              <% moves.each do |move| %>
+                <% row, receipt = move.values_at(:row, :receipt) %>
+                <tr>
+                  <th scope="row"><div class="pair"><input type="checkbox" name="move[]" value="<%= h(move[:value]) %>"<% if move[:fits] %> checked<% end %> aria-label="Pasar la liga de <%= h(other_party(row)) %>, <%= h(move[:link][:date]) %>"><div><a href="<%= h(document_path(row['uuid'])) %>"><%= h(other_party(row)) %></a><% if concept.(row) %><span class="note"><%= h(concept.(row)) %></span><% end %></div></div></th>
+                  <td data-label="Transacción"><%= transaction.(move[:link]) %></td>
+                  <td data-label="Recibo de pago"><a href="<%= ledger_path("/facturas/#{receipt['uuid']}") %>">pagado el <%= h(receipt['paid_on']) %></a></td>
+                  <td class="amount" data-label="Pagado"><%= pesos(receipt['total']) %><% unless receipt['currency'] == 'MXN' %> <%= h(receipt['currency']) %><% end %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+        <p><button class="primary">Pasar las marcadas</button></p>
+      </form>
     <% end %>
   </main>
 </body>

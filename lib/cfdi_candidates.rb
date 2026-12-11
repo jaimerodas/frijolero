@@ -28,6 +28,7 @@ module Frijolero
     SEARCH_DAYS = 183
     LIMIT = 50
     PAIR_DAYS = 3
+    PAID_DAYS = 10
 
     module_function
 
@@ -45,6 +46,8 @@ module Frijolero
     # The pairs that "Por ligar" offers, each [row, transaction]: a document of `rows` and
     # the one transaction with its amount up to PAIR_DAYS days from it, when that transaction
     # has no other document of `rows` and names no document yet. `links` is CfdiLinks.all.
+    # A payment receipt has PAID_DAYS days from the day of its payment: the receipt says when
+    # the issuer got the money, and a card charge is in the ledger some days before.
     # Measured on the real ledger in December 2026: 262 pairs, in about 100 ms for a year.
     # ponytail: a document of another tax year is no rival (a January charge that an invoice
     # of December 31 also fits). The person clears the box of a wrong pair.
@@ -60,7 +63,7 @@ module Frijolero
       first, last = rows.map { |row| day(row) }.minmax
       return {} unless first
 
-      reports.own_postings(first - PAIR_DAYS, last + PAIR_DAYS).group_by { |post| amount_key(post) }
+      reports.own_postings(first - PAID_DAYS, last + PAID_DAYS).group_by { |post| amount_key(post) }
     end
 
     # Of { row => transactions }, each row with one transaction that no other row has.
@@ -69,22 +72,25 @@ module Frijolero
       found.select { |_, list| list.one? && rivals[list.first[:pick]] == 1 }.map { |row, list| [row, list.first] }
     end
 
-    # A valid invoice that the person received, or a payroll receipt.
+    # A valid payroll receipt, or an invoice or a payment receipt that the person received.
+    # The caller leaves out an invoice that has a payment receipt: the receipt stands for it.
     def pairable?(row)
-      row['kind'] == 'cfdi' && row['status'] == 'vigente' &&
-        (row['type'] == 'N' || (row['type'] == 'I' && row['direction'] == 'recibido'))
+      row['kind'] == 'cfdi' && row['status'] == 'vigente' && row['total'].positive? &&
+        (row['type'] == 'N' || (%w[I P].include?(row['type']) && row['direction'] == 'recibido'))
     end
 
     def pair_transactions(row, posts, taken)
+      days = row['type'] == 'P' ? PAID_DAYS : PAIR_DAYS
       near = posts.fetch(amount_key(amount: signed_total(row), currency: row['currency']), [])
-                  .select { |post| (post[:date] - day(row)).abs <= PAIR_DAYS }
+                  .select { |post| (post[:date] - day(row)).abs <= days }
       transactions(near, taken)
     end
 
     # 1044 and 1044.00 are one amount.
     def amount_key(post) = [post[:amount].to_s, post[:currency]]
 
-    # The day that the money moved: the pay date of a payroll receipt, else the date.
+    # The day that the money moved: the pay date of a payroll receipt and of a payment
+    # receipt, else the date.
     def day(row) = Date.iso8601((row['paid_on'] || row['issued_at'])[0, 10])
 
     def searched(day, words, reports) = reports.own_postings(day - SEARCH_DAYS, day + SEARCH_DAYS, text: words)

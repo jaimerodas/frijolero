@@ -64,13 +64,12 @@ module Frijolero
       end
 
       # What the person asks of a document, each as HTML: is it in the ledger (`links`, of
-      # CfdiLinks), is it a personal deduction, how was it paid, is it cancelled. A personal
-      # deduction paid in cash needs a look: the yearly return does not take it.
-      def document_states(row, links)
+      # CfdiLinks), is it a personal deduction, how was it paid (`payment_state`), is it
+      # cancelled. `paid` are the payments of an invoice that is paid later.
+      def document_states(row, links, paid = [])
         deduction = row.values_at('direction', 'type') == %w[recibido I] && row['use'].to_s.match?(Cfdis::DEDUCTION)
-        cash = deduction && row['payment_form'] == Cfdis::CASH
         [ledger_state(links), (h("Deducción personal: #{DEDUCTIONS.fetch(row['use'], row['use'])}") if deduction),
-         cash ? '<span class="status missing">Pagada en efectivo</span>' : payment_form(row),
+         payment_state(row, paid, deduction),
          ('<span class="status blocked">Cancelada</span>' if row['status'] == 'cancelado')].compact
       end
 

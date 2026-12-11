@@ -27,6 +27,20 @@ class CfdisTest < Minitest::Test
   def uuid(number) = "aaaaaaaa-0000-4000-8000-00000000000#{number}"
   def pesos(amount) = (amount * 1_000_000).round
 
+  # A personal deduction that is paid later states no form. Its payment receipt does, and a
+  # payment in cash counts in the cash of the year.
+  def test_a_deduction_that_is_paid_later_takes_the_form_of_its_receipt
+    Cfdis.store(xml('deduccion').sub('FormaPago="01"', 'FormaPago="99"').sub('MetodoPago="PUE"', 'MetodoPago="PPD"'),
+                pdfs: @pdfs)
+
+    assert_equal([0], Cfdis.year('test', 2025).deductions.map { |row| row[:cash] })
+
+    Cfdis.store(xml('pago').sub('AAAAAAAA-0000-4000-8000-000000000001', 'AAAAAAAA-0000-4000-8000-000000000002')
+                           .sub('FormaDePagoP="03"', 'FormaDePagoP="01"'), pdfs: @pdfs)
+
+    assert_equal([pesos(800)], Cfdis.year('test', 2025).deductions.map { |row| row[:cash] })
+  end
+
   def test_store_writes_the_row_its_lines_and_the_xml
     stored, = store('ingreso')
 

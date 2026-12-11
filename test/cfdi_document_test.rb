@@ -8,7 +8,9 @@ class CfdiDocumentTest < Minitest::Test
 
   Document = Frijolero::CfdiDocument
 
-  def parse(name) = Document.parse(File.binread(fixture_path("cfdi/#{name}.xml")))
+  def xml(name) = File.binread(fixture_path("cfdi/#{name}.xml")).force_encoding('UTF-8')
+  def parse(name) = Document.parse(xml(name))
+  def paid(doc) = doc.lines.drop(1).map { |line| line.values_at(:kind, :code, :amount) }
 
   def test_an_invoice_gives_its_row_and_one_line_per_concept
     doc = parse('ingreso')
@@ -48,8 +50,40 @@ class CfdiDocumentTest < Minitest::Test
     assert_equal((0..8).to_a, doc.lines.map { |line| line[:position] })
   end
 
-  def test_a_payment_receipt_has_no_amounts
-    assert_equal ['P', 'XXX', 0], parse('pago').fields.values_at(:type, :currency, :total)
+  # The Total of a payment receipt is 0 and its currency XXX: the row takes what its payment
+  # says, and each invoice that it pays is a line.
+  def test_a_payment_receipt_takes_the_amount_the_day_and_the_form_of_its_payment
+    doc = parse('pago')
+
+    assert_equal ['P', 'MXN', 499_000_000, '1.0', '2025-05-02', '03', 2025],
+                 doc.fields.values_at(:type, :currency, :total, :rate, :paid_on, :payment_form, :year)
+    assert_equal [['pagado', 'aaaaaaaa-0000-4000-8000-000000000001', 499_000_000],
+                  ['pagado', 'bbbbbbbb-0000-4000-8000-000000000099', 0]],
+                 paid(doc)
+  end
+
+  # Pagos 1.0 can leave out ImpPagado of the one invoice of a payment: it is the payment.
+  # An IdDocumento that is no folio fiscal (the standard allows an operation number) is no line.
+  def test_a_payment_receipt_1_0_without_imp_pagado
+    old = xml('pago').sub('<pago20:Totales MontoTotalPagos="499.00"/>', '').sub(' ImpPagado="499.00"', '')
+                     .sub('BBBBBBBB-0000-4000-8000-000000000099', 'OPERACION 17')
+    doc = Frijolero::CfdiDocument.parse(old)
+
+    assert_equal [['pagado', 'aaaaaaaa-0000-4000-8000-000000000001', 0]],
+                 paid(doc), 'two invoices: no guess'
+
+    one = Frijolero::CfdiDocument.parse(old.sub(/<pago20:DoctoRelacionado IdDocumento="OPERACION 17"[^>]*>/, ''))
+
+    assert_equal [['pagado', 'aaaaaaaa-0000-4000-8000-000000000001', 499_000_000]],
+                 paid(one)
+  end
+
+  # Two payments in two currencies have no one amount: the row keeps XXX.
+  def test_a_payment_receipt_of_two_currencies_has_no_amount
+    two = xml('pago').sub('</pago20:Pagos>', '<pago20:Pago FechaPago="2025-05-03T12:00:00" FormaDePagoP="03" ' \
+                                             'MonedaP="USD" TipoCambioP="20" Monto="5.00"/></pago20:Pagos>')
+
+    assert_equal ['XXX', 0, nil], Frijolero::CfdiDocument.parse(two).fields.values_at(:currency, :total, :paid_on)
   end
 
   # The tax year is the one that the document states, not the year of its issue.

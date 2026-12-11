@@ -110,6 +110,7 @@ module Frijolero
 
       TEXT = { payment_form: 'FormaPago', payment_method: 'MetodoPago' }.freeze
       MONEY = { subtotal: 'SubTotal', discount: 'Descuento', total: 'Total' }.freeze
+      PAYMENT = { currency: 'MonedaP', payment_form: 'FormaDePagoP' }.freeze
       CONCEPT = { code: 'ClaveProdServ', description: 'Descripcion', sku: 'NoIdentificacion',
                   quantity: 'Cantidad' }.freeze
       CONCEPT_MONEY = { amount: 'Importe', discount: 'Descuento' }.freeze
@@ -121,22 +122,29 @@ module Frijolero
 
       class << self
         def read(root)
-          version = value(root, 'Version')
-          raise Invalid, "CFDI versión #{version || 'desconocida'}: solo 3.3 y 4.0" unless %w[3.3 4.0].include?(version)
-
-          payroll = children(child(root, 'Complemento'), 'Nomina')
-          lines = concepts(root) + payroll.flat_map { |nomina| payroll_lines(nomina) }
-          [fields(root).merge(parties(root), taxes(root), payroll_fields(payroll, lines)), lines]
+          supported(root)
+          complement = child(root, 'Complemento')
+          payroll = children(complement, 'Nomina')
+          payments = children(child(complement, 'Pagos'), 'Pago')
+          lines = concepts(root) + payroll.flat_map { |nomina| payroll_lines(nomina) } + paid_lines(payments)
+          [fields(root).merge(payroll_fields(payroll, lines), payment_fields(payments)), lines]
         end
 
         private
 
+        def supported(root)
+          version = value(root, 'Version')
+          raise Invalid, "CFDI versión #{version || 'desconocida'}: solo 3.3 y 4.0" unless %w[3.3 4.0].include?(version)
+        end
+
         def fields(root)
           issued_at = at(root, 'Fecha')[0, 19]
           { kind: 'cfdi', type: at(root, 'TipoDeComprobante'), issued_at: issued_at, year: Integer(issued_at[0, 4]),
-            currency: value(root, 'Moneda') || 'MXN', rate: BigDecimal(value(root, 'TipoCambio') || '1').to_s('F'),
-            **texts(root, TEXT), **amounts(root, MONEY) }
+            currency: value(root, 'Moneda') || 'MXN', rate: rate(root, 'TipoCambio'),
+            **texts(root, TEXT), **amounts(root, MONEY), **parties(root), **taxes(root) }
         end
+
+        def rate(element, name) = BigDecimal(value(element, name) || '1').to_s('F')
 
         def parties(root)
           issuer = child(root, 'Emisor')
@@ -185,6 +193,33 @@ module Frijolero
           taxed = income.sum { |line| line[:taxed] }
           { paid_on: paid_on.iso8601, year: paid_on.year, taxed: taxed,
             exempt: income.sum { |line| line[:amount] } - taxed, isr_withheld: isr(lines) }
+        end
+
+        # The Total of a payment receipt is 0 and its currency XXX (the SAT's rule). So its
+        # row takes what its payments say (Pagos 1.0 and 2.0): `total` is what was paid, in
+        # the currency of the payment, `paid_on` the day that the money came, and
+        # `payment_form` how. The tax year stays the one of its date.
+        # ponytail: payments in two currencies have no one amount, and the row keeps XXX.
+        def payment_fields(payments)
+          first = payments.first
+          return {} unless first && payments.map { |payment| value(payment, 'MonedaP') }.uniq.one?
+
+          { total: payments.sum { |payment| micros(value(payment, 'Monto')) }, **texts(first, PAYMENT),
+            rate: rate(first, 'TipoCambioP'), paid_on: Date.iso8601(at(first, 'FechaPago')[0, 10]).iso8601 }
+        end
+
+        # Each invoice that a payment pays is a line: `code` is its folio fiscal and `amount`
+        # what the payment paid of it, in the currency of the invoice. Pagos 1.0 can leave
+        # ImpPagado out when the payment has one invoice: then it is the whole payment.
+        def paid_lines(payments)
+          payments.flat_map do |payment|
+            related = children(payment, 'DoctoRelacionado')
+            related.filter_map do |doc|
+              uuid = value(doc, 'IdDocumento').to_s.downcase
+              paid = value(doc, 'ImpPagado') || (value(payment, 'Monto') if related.one?)
+              { kind: 'pagado', code: uuid, amount: micros(paid) } if uuid.match?(UUID)
+            end
+          end
         end
 
         def isr(lines) = lines.sum { |line| line.values_at(:kind, :code) == ISR ? line[:amount] : 0 }

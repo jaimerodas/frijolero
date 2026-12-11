@@ -152,7 +152,7 @@ class CfdiCandidatesTest < Minitest::Test
                    pairs.map { |row, transaction| [row['uuid'], transaction[:line], transaction[:date].iso8601] },
                    'not b (two charges), not c and d (one charge), not a cancelled or an issued document'
       assert_equal Candidates.pick(FILE, 1), pairs.first.last[:pick]
-      assert_equal [Date.new(2025, 3, 7), Date.new(2025, 6, 18), nil], posts.asked
+      assert_equal [Date.new(2025, 2, 28), Date.new(2025, 6, 25), nil], posts.asked
     end
   end
 

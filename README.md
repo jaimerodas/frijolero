@@ -141,7 +141,16 @@ SAT con tu e.firma, que nunca sale de tu computadora, y los sube a la app (ver
   recibos de nómina con su depósito. Cada par viene marcado. Quitas la marca
   de los que no son, y "Ligar los marcados" escribe todos en un solo commit.
   Abajo dice cuántos documentos del año siguen sin ligar. Esos se ligan
-  desde la página de cada uno.
+  desde la página de cada uno. Una factura de pago diferido (PPD) se liga por
+  su recibo de pago, con el día y el monto del pago, hasta diez días. Si una
+  transacción ya nombra la factura, "Ligas que pasan a su recibo de pago" la
+  cambia por el recibo.
+
+Una factura de pago diferido no dice cómo se pagó: lo dice su recibo de pago.
+Por eso la transacción del ledger nombra el recibo, y la factura queda "en el
+ledger" por él. La página de la factura tiene una tabla "Pagos" con cada pago:
+su fecha, su forma, lo pagado, el saldo y su transacción. En las listas, un
+recibo de pago muestra lo que pagó.
 
 ## Documentación
 

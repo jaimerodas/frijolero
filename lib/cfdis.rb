@@ -101,13 +101,14 @@ module Frijolero
       # The four tables of one tax year, from its valid documents.
       def year(ledger_id, year)
         valid = "ledger_id = ? AND year = ? AND status = 'vigente'"
-        docs = DB.execute("SELECT * FROM cfdis WHERE #{valid}", ledger_id, year)
+        docs = CfdiPayments.forms(ledger_id, DB.execute("SELECT * FROM cfdis WHERE #{valid}", ledger_id, year))
         lines = DB.execute('SELECT cfdi_lines.* FROM cfdi_lines JOIN cfdis USING (ledger_id, uuid) ' \
                            "WHERE #{valid} AND cfdi_lines.kind != 'concepto'", ledger_id, year)
         TaxYear.new(lines.group_by { |line| line['uuid'] }).tables(docs)
       end
 
-      # The amount of a document in pesos. A payment receipt has the currency XXX and no amounts.
+      # The amount of a document in pesos. A payment receipt of two currencies has the currency
+      # XXX and no amounts.
       def pesos(doc, column)
         amount = doc[column].to_i
         %w[MXN XXX].include?(doc['currency']) ? amount : (amount * BigDecimal(doc['rate'])).round

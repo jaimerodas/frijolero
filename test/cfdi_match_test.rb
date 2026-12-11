@@ -34,6 +34,28 @@ class CfdiMatchTest < Minitest::Test
                                                  narration: 'Jabón de manos, 500 ml y 1 más'), found[1]
   end
 
+  # An invoice that has a payment receipt is no match by its own day: its receipt is, by the
+  # day and the amount of its payment, and the narration says what the invoice bought.
+  def test_a_payment_receipt_is_the_match_of_the_charge_that_paid_it
+    store_cfdi('ingreso')
+    store_cfdi('pago')
+
+    found = match(row(1, '2025-03-10', '-1044.00'), row(5, '2025-04-24', '-499.00'), row(9, '2025-04-20', '-499.00'))
+
+    assert_equal [5], found.keys, 'not the invoice, and not a charge more than ten days from the payment'
+    assert_equal ['aaaaaaaa-0000-4000-8000-000000000005', 'TELEFONOS DE EJEMPLO', 'Jabón de manos, 500 ml y 1 más'],
+                 [found[5].uuid, found[5].issuer, found[5].narration]
+
+    File.write(File.join(@dir, 'main.beancount'), <<~BEAN)
+      2025-03-10 * "Tienda"
+        cfdi: "#{UUID}"
+        Assets:Bank  -1044.00 MXN
+        Expenses:Home
+    BEAN
+
+    assert_empty match(row(5, '2025-04-24', '-499.00')), 'the receipt shares the link of its invoice'
+  end
+
   def test_another_day_another_currency_a_credit_or_an_issued_invoice_is_no_match
     store_cfdi('ingreso')
     store_cfdi('emitida')
